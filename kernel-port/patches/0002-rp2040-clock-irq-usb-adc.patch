@@ -1,0 +1,1345 @@
+--- /dev/null
++++ b/arch/arm/mach-rp2040/Makefile
+@@ -0,0 +1 @@
++obj-y += board-dt.o
+--- /dev/null
++++ b/arch/arm/mach-rp2040/Makefile.boot
+@@ -0,0 +1 @@
++zreladdr-y := 0x20008000
+--- /dev/null
++++ b/arch/arm/mach-rp2040/board-dt.c
+@@ -0,0 +1,64 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#include <linux/kernel.h>
++#include <linux/console.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/string.h>
++#include <asm/v7m.h>
++#include <asm/mach/arch.h>
++
++static const char *const rp2040_compat[] __initconst = {
++	"raspberrypi,pico-w",
++	"raspberrypi,rp2040",
++	NULL
++};
++
++/* The loader establishes fixed UART0/USB/ADC/timer clocks. Timer and
++ * NVIC bind through early DT declarations and ttyPICO is registered
++ * directly. No discoverable peripheral bus needs duplicate devices. */
++static void __init rp2040_init_machine(void)
++{
++}
++
++static void rp2040_early_uart_putc(char c)
++{
++	unsigned int n;
++	/* UART0 already initialized by the native boot handoff; bounded wait. */
++	for (n = 0; n < 20000; n++) {
++		if (!(__raw_readl((void __iomem *)0x40034018) & (1U << 5))) {
++			__raw_writel((unsigned char)c, (void __iomem *)0x40034000);
++			return;
++		}
++	}
++}
++
++static void rp2040_early_uart_write(struct console *con, const char *s,
++				     unsigned int count)
++{
++	while (count--) {
++		if (*s == '\n')
++			rp2040_early_uart_putc('\r');
++		rp2040_early_uart_putc(*s++);
++	}
++}
++
++static struct console rp2040_early_uart = {
++	.name = "pico-uart",
++	.write = rp2040_early_uart_write,
++	.flags = CON_BOOT | CON_ENABLED | CON_PRINTBUFFER,
++	.index = 0,
++};
++
++static int __init rp2040_early_uart_setup(char *param)
++{
++	if (param && !strcmp(param, "1"))
++		register_console(&rp2040_early_uart);
++	return 0;
++}
++early_param("rp2040_early_uart", rp2040_early_uart_setup);
++
++DT_MACHINE_START(RP2040DT, "RP2040 (experimental native Cortex-M0+)")
++	.dt_compat = rp2040_compat,
++	.restart = armv7m_restart,
++	.init_machine = rp2040_init_machine,
++MACHINE_END
+--- a/drivers/base/dd.c
++++ b/drivers/base/dd.c
+@@ -162,6 +162,13 @@
+ 	atomic_inc(&deferred_trigger_count);
+ 	list_splice_tail_init(&deferred_probe_pending_list,
+ 			      &deferred_probe_active_list);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    /* Do not wake a worker to process an empty list. */
++    if (list_empty(&deferred_probe_active_list)) {
++        mutex_unlock(&deferred_probe_mutex);
++        return;
++    }
++#endif
+ 	mutex_unlock(&deferred_probe_mutex);
+ 
+ 	/*
+@@ -180,14 +187,25 @@
+  */
+ static int deferred_probe_initcall(void)
+ {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    /* Fixed UP board; one deferred_probe_work cannot run concurrently
++     * with itself. Reuse the existing worker rather than allocate a
++     * dedicated rescuer + stack. Actual pending probes still execute. */
++    deferred_wq = system_wq;
++#else
+ 	deferred_wq = create_singlethread_workqueue("deferwq");
++#endif
+ 	if (WARN_ON(!deferred_wq))
+ 		return -ENOMEM;
+ 
+ 	driver_deferred_probe_enable = true;
+ 	driver_deferred_probe_trigger();
+ 	/* Sort as many dependencies as possible before exiting initcalls */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    flush_work(&deferred_probe_work);
++#else
+ 	flush_workqueue(deferred_wq);
++#endif
+ 	return 0;
+ }
+ late_initcall(deferred_probe_initcall);
+--- a/drivers/char/mem.c
++++ b/drivers/char/mem.c
+@@ -891,6 +891,13 @@
+ 	if (register_chrdev(MEM_MAJOR, "mem", &memory_fops))
+ 		printk("unable to get major %d for memory devs\n", MEM_MAJOR);
+ 
++	/* Static rootfs nodes use the real registered character fops.
++	 * Without sysfs/devtmpfs, device objects only consume scarce SRAM.
++	 */
++	if (IS_ENABLED(CONFIG_RP2040_NATIVE_EXPERIMENTAL) &&
++	    !IS_ENABLED(CONFIG_SYSFS) && !IS_ENABLED(CONFIG_DEVTMPFS))
++		return tty_init();
++
+ 	mem_class = class_create(THIS_MODULE, "mem");
+ 	if (IS_ERR(mem_class))
+ 		return PTR_ERR(mem_class);
+--- a/drivers/clocksource/Kconfig
++++ b/drivers/clocksource/Kconfig
+@@ -177,6 +177,13 @@
+ 	help
+ 	 Use ARM global timer clock source as sched_clock
+ 
++config RP2040_TIMER
++    bool "RP2040 1MHz timer"
++    depends on ARM && OF
++    select CLKSRC_OF
++    select CLKSRC_MMIO
++    select GENERIC_CLOCKEVENTS
++
+ config ARMV7M_SYSTICK
+ 	bool
+ 	select CLKSRC_OF if OF
+--- a/drivers/clocksource/Makefile
++++ b/drivers/clocksource/Makefile
+@@ -65,3 +65,5 @@
+ obj-$(CONFIG_H8300_TPU)			+= h8300_tpu.o
+ obj-$(CONFIG_CLKSRC_ST_LPC)		+= clksrc_st_lpc.o
+ obj-$(CONFIG_X86_NUMACHIP)		+= numachip.o
++
++obj-$(CONFIG_RP2040_TIMER) += timer-rp2040.o
+--- /dev/null
++++ b/drivers/clocksource/timer-rp2040.c
+@@ -0,0 +1,117 @@
++/* SPDX-License-Identifier: GPL-2.0-only
++ * RP2040 1MHz timer clocksource and alarm0 clock-event driver,
++ * original Linux v4.4.302 board-port contribution.
++ * Early loader configures clk_ref and watchdog tick generator, releases
++ * only TIMER reset. No hardware validation yet. CPU architecture port is
++ * independent; merely compiling this driver does not boot Linux.
++ */
++#include <linux/kernel.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/clocksource.h>
++#include <linux/clockchips.h>
++#include <linux/bitops.h>
++#include <linux/errno.h>
++#include <linux/interrupt.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/of_irq.h>
++
++#define RP_ALARM0 0x10
++#define RP_ARMED  0x20
++#define RP_RAWL   0x28
++#define RP_INTR   0x34
++#define RP_INTE   0x38
++#define RP_INTS   0x40
++#define RP_ALARM0_BIT BIT(0)
++#define RP_TICK_HZ 1000000u
++
++static void __iomem *rp_timer_base;
++static void rp_disarm_alarm0(void)
++{
++    writel_relaxed(RP_ALARM0_BIT, rp_timer_base + RP_ARMED);
++    writel_relaxed(RP_ALARM0_BIT, rp_timer_base + RP_INTR);
++}
++static int rp_shutdown(struct clock_event_device *evt)
++{
++    u32 en = readl_relaxed(rp_timer_base + RP_INTE);
++    writel_relaxed(en & ~RP_ALARM0_BIT, rp_timer_base + RP_INTE);
++    rp_disarm_alarm0();
++    return 0;
++}
++static int rp_oneshot(struct clock_event_device *evt)
++{
++    u32 en;
++    rp_disarm_alarm0();
++    en = readl_relaxed(rp_timer_base + RP_INTE);
++    writel_relaxed(en | RP_ALARM0_BIT, rp_timer_base + RP_INTE);
++    return 0;
++}
++static int rp_set_next(unsigned long delta, struct clock_event_device *evt)
++{
++    u32 target;
++    if (!delta || delta > 0x7ffffffful)
++        return -ETIME;
++    rp_disarm_alarm0();
++    target = readl_relaxed(rp_timer_base + RP_RAWL) + (u32)delta;
++    writel_relaxed(target, rp_timer_base + RP_ALARM0);
++    /* Counter can pass the target while programming the alarm; do not
++     * wait for 32-bit wraparound (up to ~71 minutes). */
++    if ((s32)(target - readl_relaxed(rp_timer_base + RP_RAWL)) <= 0) {
++        rp_disarm_alarm0();
++        return -ETIME;
++    }
++    return 0;
++}
++static irqreturn_t rp_timer_irq(int irq, void *dev_id)
++{
++    struct clock_event_device *evt = dev_id;
++    if (!(readl_relaxed(rp_timer_base + RP_INTS) & RP_ALARM0_BIT))
++        return IRQ_NONE;
++    writel_relaxed(RP_ALARM0_BIT, rp_timer_base + RP_INTR);
++    evt->event_handler(evt);
++    return IRQ_HANDLED;
++}
++static struct clock_event_device rp_event = {
++    .name = "rp2040-oneshot",
++    .rating = 250,
++    .features = CLOCK_EVT_FEAT_ONESHOT,
++    .set_next_event = rp_set_next,
++    .set_state_shutdown = rp_shutdown,
++    .set_state_oneshot = rp_oneshot,
++    .set_state_oneshot_stopped = rp_shutdown,
++    .tick_resume = rp_shutdown,
++};
++static void __init rp_timer_init(struct device_node *np)
++{
++    int irq, ret;
++    u32 freq;
++    if (of_property_read_u32(np, "clock-frequency", &freq) || freq != RP_TICK_HZ) {
++        pr_err("RP2040 timer: expected 1MHz bootloader tick\n");
++        return;
++    }
++    rp_timer_base = of_iomap(np, 0);
++    if (!rp_timer_base)
++        return;
++    irq = irq_of_parse_and_map(np, 0);
++    if (!irq)
++        goto err_unmap;
++    rp_shutdown(&rp_event);
++    ret = request_irq(irq, rp_timer_irq, IRQF_TIMER, rp_event.name, &rp_event);
++    if (ret)
++        goto err_irq;
++    rp_event.cpumask = cpumask_of(0);
++    rp_event.irq = irq;
++    ret = clocksource_mmio_init(rp_timer_base + RP_RAWL, "rp2040-timer",
++        freq, 250, 32, clocksource_mmio_readl_up);
++    if (ret)
++        pr_warn("RP2040 timer clocksource registration failed: %d\n", ret);
++    clockevents_config_and_register(&rp_event, freq, 16, 0x7ffffffful);
++    return;
++err_irq:
++    irq_dispose_mapping(irq);
++err_unmap:
++    iounmap(rp_timer_base);
++    rp_timer_base = NULL;
++}
++CLOCKSOURCE_OF_DECLARE(rp2040, "raspberrypi,rp2040-timer", rp_timer_init);
+--- a/drivers/irqchip/irq-nvic.c
++++ b/drivers/irqchip/irq-nvic.c
+@@ -90,8 +90,12 @@
+ 	unsigned int irqs, i, ret, numbanks;
+ 	void __iomem *nvic_base;
+ 
+-	numbanks = (readl_relaxed(V7M_SCS_ICTR) &
+-		    V7M_SCS_ICTR_INTLINESNUM_MASK) + 1;
++	/* ARMv6-M has one NVIC bank and no architected ICTR. */
++	if (of_device_is_compatible(node, "arm,armv6m-nvic"))
++		numbanks = 1;
++	else
++		numbanks = (readl_relaxed(V7M_SCS_ICTR) &
++			V7M_SCS_ICTR_INTLINESNUM_MASK) + 1;
+ 
+ 	nvic_base = of_iomap(node, 0);
+ 	if (!nvic_base) {
+--- a/drivers/tty/Makefile
++++ b/drivers/tty/Makefile
+@@ -32,3 +32,5 @@
+ obj-$(CONFIG_MIPS_EJTAG_FDC_TTY) += mips_ejtag_fdc.o
+ 
+ obj-y += ipwireless/
++
++obj-$(CONFIG_ARCH_RP2040) += pico-console/
+--- /dev/null
++++ b/drivers/tty/pico-console/Makefile
+@@ -0,0 +1,4 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_TTY) += pico-console.o pico_usb.o pico_adc.o
++CFLAGS_pico_usb.o := -std=gnu11 -Wno-declaration-after-statement -fno-jump-tables
++CFLAGS_pico_adc.o := -std=gnu11 -Wno-declaration-after-statement
+--- /dev/null
++++ b/drivers/tty/pico-console/pico-console.c
+@@ -0,0 +1,295 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* USB CDC console and ADC access for RP2040 on Linux 4.4.
++ * The board handoff sets clk_usb/clk_adc at 48MHz and starts TIMER at 1MHz.
++ * The HAL owns only USBCTRL/ADC and the pins explicitly sampled.
++ */
++#include <linux/console.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/jiffies.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/spinlock.h>
++#include <linux/timer.h>
++#include <linux/tty.h>
++#include <linux/tty_driver.h>
++#include <linux/tty_flip.h>
++#include "pico_hal.h"
++#include "rp2040_hal_mmio.h"
++
++static DEFINE_SPINLOCK(pico_lock);
++static DEFINE_MUTEX(pico_adc_lock);
++static struct tty_port pico_port;
++static struct tty_driver *pico_driver;
++static struct timer_list pico_timer;
++static bool pico_present;
++static bool pico_early_usb;
++
++/* Startup CPU/clock handoff has completed, but Linux timer interrupts and
++ * console infrastructure are not running yet. Use only the local HAL.
++ */
++void __init rp2040_cdc_boot_probe(void)
++{
++	static const char banner[] =
++		"LINUX_RP2040_C_ENTRY: start_kernel reached; PID1 not reached\r\n";
++	unsigned int start, limit;
++
++	pico_usb_init();
++	pico_early_usb = true;
++	pico_usb_write(banner, sizeof(banner) - 1);
++	start = pico_read(PICO_TIMERAWL);
++	for (limit = 4000000u; limit; --limit) {
++		pico_usb_poll();
++		if ((pico_usb_connected() && !pico_usb_queued()) ||
++		    pico_read(PICO_TIMERAWL) - start >= 2500000u)
++			break;
++	}
++}
++
++static bool __init pico_board(void)
++{
++	return of_machine_is_compatible("raspberrypi,pico-w-rp2040");
++}
++
++static void pico_console_write(struct console *co, const char *s, unsigned n)
++{
++	unsigned long flags;
++	unsigned sent = 0;
++	/* printk can run with IRQs masked. Never wait for VBUS/DTR/OUT or for
++	 * USB bus cycles here. Preserve other USB traffic if lock is held.
++	 */
++	local_irq_save(flags);
++	if (!spin_trylock(&pico_lock))
++		goto done;
++
++	pico_usb_poll();
++	while (n-- && sent < 512) {
++		if (*s == '\n') {
++			if (pico_usb_write_room() < 2)
++				break;
++			pico_usb_write("\r", 1);
++		}
++		if (!pico_usb_write(s++, 1))
++			break;
++		++sent;
++	}
++	pico_usb_poll();
++	spin_unlock(&pico_lock);
++done:
++	local_irq_restore(flags);
++}
++
++static struct tty_driver *pico_console_device(struct console *co, int *index)
++{
++	*index = 0;
++	return pico_driver;
++}
++
++static int pico_console_setup(struct console *co, char *options)
++{
++	if (co->index > 0)
++		return -ENODEV;
++	co->index = 0;
++	return 0;
++}
++
++static struct console pico_console = {
++	.name = "ttyPICO",
++	.write = pico_console_write,
++	.device = pico_console_device,
++	.setup = pico_console_setup,
++	.flags = CON_PRINTBUFFER,
++	.index = -1,
++};
++
++static int __init pico_console_init(void)
++{
++	if (!pico_board())
++		return 0;
++	if (!pico_early_usb)
++		pico_usb_init();
++	pico_present = true;
++	register_console(&pico_console);
++	return 0;
++}
++console_initcall(pico_console_init);
++
++static void pico_service(unsigned long arg)
++{
++	unsigned char rx[64];
++	unsigned long flags;
++	int requested, got = 0;
++	unsigned before, after, pending;
++	struct tty_struct *tty = tty_port_tty_get(&pico_port);
++
++	spin_lock_irqsave(&pico_lock, flags);
++	before = pico_usb_write_room();
++	pico_usb_poll();
++	after = pico_usb_write_room();
++	pending = tty ? pico_usb_rx_pending() : 0;
++	spin_unlock_irqrestore(&pico_lock, flags);
++
++	/* Reserve flip storage only for a packet which has actually arrived.
++	 * Until getchar consumes it, the HAL does not re-arm the RX endpoint.
++	 * If allocation fails the pending data remain in DPRAM for a retry.
++	 */
++	requested = pending ? tty_buffer_request_room(&pico_port,
++					min_t(unsigned, pending, sizeof(rx))) : 0;
++	spin_lock_irqsave(&pico_lock, flags);
++	while (got < requested && got < (int)sizeof(rx)) {
++		int byte = pico_usb_getchar();
++		if (byte < 0)
++			break;
++		rx[got++] = byte;
++	}
++	spin_unlock_irqrestore(&pico_lock, flags);
++
++	if (got) {
++		tty_insert_flip_string(&pico_port, rx, got);
++		tty_flip_buffer_push(&pico_port);
++	}
++	if (tty) {
++		if (after > before)
++			tty_wakeup(tty);
++		tty_kref_put(tty);
++	}
++	mod_timer(&pico_timer, jiffies + 1);
++}
++
++static int pico_tty_install(struct tty_driver *driver, struct tty_struct *tty)
++{
++	return tty_port_install(&pico_port, driver, tty);
++}
++static int pico_tty_open(struct tty_struct *tty, struct file *file)
++{
++	return tty_port_open(&pico_port, tty, file);
++}
++static void pico_tty_close(struct tty_struct *tty, struct file *file)
++{
++	tty_port_close(&pico_port, tty, file);
++}
++static void pico_tty_hangup(struct tty_struct *tty)
++{
++	tty_port_hangup(&pico_port);
++}
++static int pico_tty_write(struct tty_struct *tty, const unsigned char *buf, int n)
++{
++	unsigned long flags;
++	unsigned sent;
++	if (n <= 0)
++		return 0;
++	spin_lock_irqsave(&pico_lock, flags);
++	sent = pico_usb_write(buf, n);
++	pico_usb_poll();
++	spin_unlock_irqrestore(&pico_lock, flags);
++	return sent;
++}
++static int pico_tty_room(struct tty_struct *tty)
++{
++	unsigned long flags;
++	unsigned room;
++	spin_lock_irqsave(&pico_lock, flags);
++	room = pico_usb_write_room();
++	spin_unlock_irqrestore(&pico_lock, flags);
++	return room;
++}
++static int pico_tty_queued(struct tty_struct *tty)
++{
++	unsigned long flags;
++	unsigned queued;
++	spin_lock_irqsave(&pico_lock, flags);
++	queued = pico_usb_queued();
++	spin_unlock_irqrestore(&pico_lock, flags);
++	return queued;
++}
++static const struct tty_operations pico_tty_ops = {
++	.install = pico_tty_install,
++	.open = pico_tty_open,
++	.close = pico_tty_close,
++	.hangup = pico_tty_hangup,
++	.write = pico_tty_write,
++	.write_room = pico_tty_room,
++	.chars_in_buffer = pico_tty_queued,
++};
++
++#ifdef CONFIG_PROC_FS
++static int pico_adc_show(struct seq_file *file, void *data)
++{
++	static const unsigned int channel[] = {0,1,2,4};
++	static const char *const name[] = {"adc0","adc1","adc2","temperature_raw"};
++	unsigned int i;
++
++	mutex_lock(&pico_adc_lock);
++	for (i = 0; i < ARRAY_SIZE(channel); ++i)
++		seq_printf(file, "%s %d\n", name[i], pico_adc_read(channel[i]));
++	mutex_unlock(&pico_adc_lock);
++	return 0;
++}
++static int pico_adc_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, pico_adc_show, NULL);
++}
++static const struct file_operations pico_adc_fops = {
++	.open = pico_adc_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++#endif
++
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && \
++    !defined(CONFIG_SYSFS) && !defined(CONFIG_DEVTMPFS) && \
++    !defined(CONFIG_SERIAL_CORE) && !defined(CONFIG_VT) && \
++    !defined(CONFIG_UNIX98_PTYS) && !defined(CONFIG_LEGACY_PTYS) && \
++    !defined(CONFIG_TTY_PRINTK)
++#define RP2040_STATIC_TTY_ONLY
++#endif
++
++static int __init pico_tty_init(void)
++{
++	static const struct tty_port_operations port_ops = {};
++	struct tty_driver *driver;
++	unsigned long flags = TTY_DRIVER_REAL_RAW | TTY_DRIVER_RESET_TERMIOS;
++	int err;
++
++	if (!pico_present)
++		return 0;
++#ifdef RP2040_STATIC_TTY_ONLY
++	/* Direct cdev registration, without an invisible class device.
++	 * pico_tty_install explicitly installs the dedicated tty_port.
++	 */
++	flags |= TTY_DRIVER_DYNAMIC_DEV | TTY_DRIVER_DYNAMIC_ALLOC;
++#endif
++	driver = tty_alloc_driver(1, flags);
++	if (IS_ERR(driver))
++		return PTR_ERR(driver);
++	driver->driver_name = "rp2040-cdc";
++	driver->name = "ttyPICO";
++	driver->type = TTY_DRIVER_TYPE_SERIAL;
++	driver->subtype = SERIAL_TYPE_NORMAL;
++	driver->init_termios = tty_std_termios;
++	driver->init_termios.c_cflag = B115200 | CS8 | CREAD | CLOCAL;
++	tty_set_operations(driver, &pico_tty_ops);
++	tty_port_init(&pico_port);
++	pico_port.ops = &port_ops;
++#ifndef RP2040_STATIC_TTY_ONLY
++	tty_port_link_device(&pico_port, driver, 0);
++#endif
++	err = tty_register_driver(driver);
++	if (err) {
++		tty_port_destroy(&pico_port);
++		put_tty_driver(driver);
++		return err;
++	}
++	pico_driver = driver;
++	setup_timer(&pico_timer, pico_service, 0);
++	mod_timer(&pico_timer, jiffies + 1);
++#ifdef CONFIG_PROC_FS
++	if (!proc_create("pico_adc", 0400, NULL, &pico_adc_fops))
++		pr_warn("rp2040: could not create /proc/pico_adc\n");
++#endif
++	return 0;
++}
++device_initcall(pico_tty_init);
+--- /dev/null
++++ b/drivers/tty/pico-console/pico_adc.c
+@@ -0,0 +1,64 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "pico_hal.h"
++#include "rp2040_hal_mmio.h"
++
++#define ADC_CS        (PICO_ADC + 0x00u)
++#define ADC_RESULT    (PICO_ADC + 0x04u)
++#define ADC_FCS       (PICO_ADC + 0x08u)
++#define ADC_DIV       (PICO_ADC + 0x10u)
++#define ADC_READY     (1u << 8)
++#define ADC_ERR       (1u << 9)
++#define ADC_TS_EN     (1u << 1)
++#define ADC_START     (1u << 2)
++#define ADC_EN        1u
++
++static unsigned adc_enabled, analog_pins;
++
++int pico_adc_init(void)
++{
++    if (adc_enabled) return 0;
++    if (!(pico_read(PICO_CLOCKS + 0x60u) & CLOCK_ENABLE))
++        return PICO_ADC_TIMEOUT;
++    pico_clear(PICO_RESETS, RESET_ADC | RESET_BANK0);
++    if (!pico_wait(PICO_RESETS + 8u, RESET_ADC | RESET_BANK0))
++        return PICO_ADC_TIMEOUT;
++    pico_store(ADC_FCS, 0);
++    pico_store(ADC_DIV, 0);
++    pico_store(ADC_CS, ADC_EN);
++    if (!pico_wait(ADC_CS, ADC_READY))
++        return PICO_ADC_TIMEOUT;
++    adc_enabled = 1;
++    return 0;
++}
++
++int pico_adc_read(unsigned channel)
++{
++    /* GPIO29/ADC3 is board-owned on Pico W (VSYS monitor and wireless SPI).
++     * Never select or reconfigure this pin generically. GPIO26-28 are exposed.
++     */
++    if (channel == 3u || channel > 4u) return PICO_ADC_BAD_CHANNEL;
++    if (!adc_enabled) {
++        int err = pico_adc_init();
++        if (err < 0) return err;
++    }
++    if (channel < 3u && !(analog_pins & (1u << channel))) {
++        unsigned gpio = 26u + channel;
++        /* Disable pad input receiver and pulls; set output disable before mux. */
++        pico_set(PICO_PADS + 4u * (gpio + 1u), 0x80u);
++        pico_clear(PICO_PADS + 4u * (gpio + 1u), 0x4cu);
++        /* FUNCSEL 31 = disconnected; clear overrides. */
++        pico_store(PICO_IO_BANK0 + 8u * gpio + 4u, 31u);
++        analog_pins |= 1u << channel;
++    }
++
++    unsigned cs = ADC_EN | (channel << 12);
++    if (channel == 4u) cs |= ADC_TS_EN;
++    if (!pico_wait(ADC_CS, ADC_READY))
++        return PICO_ADC_TIMEOUT;
++    pico_store(ADC_CS, cs | ADC_START);
++    if (!pico_wait(ADC_CS, ADC_READY))
++        return PICO_ADC_TIMEOUT;
++    if (pico_read(ADC_CS) & ADC_ERR)
++        return PICO_ADC_CONVERSION;
++    return (int)(pico_read(ADC_RESULT) & 0xfffu);
++}
+--- /dev/null
++++ b/drivers/tty/pico-console/pico_hal.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef PICO_HAL_H
++#define PICO_HAL_H
++
++/* RP2040 core 0 only. Call serial operations on one serialized path.
++ * Start clk_usb/clk_adc at 48 MHz before the respective initialization.
++ * No TinyUSB, libc, dynamic allocation, interrupts, or ROM calls required.
++ */
++void pico_usb_init(void);
++void pico_usb_poll(void);
++int pico_usb_configured(void);
++int pico_usb_connected(void);  /* Host configuration + terminal opened (DTR). */
++unsigned pico_usb_rx_pending(void); /* Received bytes, without consuming them. */
++int pico_usb_getchar(void);    /* 0..255, or -1 if the receive buffer is empty. */
++unsigned pico_usb_write(const void *bytes, unsigned count); /* Can be short. */
++
++enum {
++    PICO_ADC_BAD_CHANNEL = -1,
++    PICO_ADC_TIMEOUT = -2,
++    PICO_ADC_CONVERSION = -3,
++};
++int pico_adc_init(void);
++int pico_adc_read(unsigned channel); /* Pico W GP26/27/28 (0..2), temperature (4). */
++
++unsigned pico_usb_write_room(void);
++unsigned pico_usb_queued(void);
++#endif
+--- /dev/null
++++ b/drivers/tty/pico-console/pico_usb.c
+@@ -0,0 +1,512 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Polling full-speed RP2040 USB CDC ACM device. See RP2040 datasheet §4.1. */
++#include "pico_hal.h"
++#include "rp2040_hal_mmio.h"
++
++typedef unsigned char u8;
++typedef unsigned short u16;
++#define REG(x)       (PICO_USB_BASE + (x))
++#define DEV_ADDR     REG(0x00u)
++#define MAIN_CTRL    REG(0x40u)
++#define SOF_RD       REG(0x48u)
++#define SIE_CTRL     REG(0x4cu)
++#define SIE_STATUS   REG(0x50u)
++#define BUFF_STATUS  REG(0x58u)
++#define EP_ABORT     REG(0x60u)
++#define ABORT_DONE   REG(0x64u)
++#define STALL_ARM    REG(0x68u)
++#define MUXING       REG(0x74u)
++#define POWER        REG(0x78u)
++#define INTR         REG(0x8cu)
++#define INTE         REG(0x90u)
++
++#define I_STATUS    (1u << 4)
++#define I_RESET     (1u << 12)
++#define I_SETUP     (1u << 16)
++#define I_SOF       (1u << 17)
++#define SIE_RESET   (1u << 19)
++#define SIE_SETUP   (1u << 17)
++#define SIE_ONEBUF  (1u << 29)
++#define SIE_PULLUP  (1u << 16)
++#define SIE_ERRORS  0x8f000000u
++#define BC_LEN      0x3ffu
++#define BC_AVAIL    0x0400u
++#define BC_STALL    0x0800u
++#define BC_SEL      0x1000u
++#define BC_DATA1    0x2000u
++#define BC_LAST     0x4000u
++#define BC_FULL     0x8000u
++#define EC_ENABLED  0x80000000u
++#define EC_IRQ_BUF  0x20000000u
++#define EP0_IN      0u
++#define EP0_OUT     1u
++#define EP_NOTIFY   2u  /* EP1 IN 0x81 */
++#define EP_TX       4u  /* EP2 IN 0x82 */
++#define EP_RX       5u  /* EP2 OUT 0x02 */
++#define EP0_OFFSET  0x100u
++#define notify_ram  0x180u
++#define tx_ram      0x1c0u
++#define rx_ram      0x200u
++#define BCTRL(ep)   (PICO_USB_DPRAM + 0x80u + ((ep) << 2))
++#define ECTRL(ep)   (PICO_USB_DPRAM + ((ep) << 2))
++#define TX_CAP      512u
++#define TX_MASK     (TX_CAP-1u)
++#define PACKET      64u
++
++/* Same public development-console defaults as Pico SDK RP2040 stdio CDC.
++ * Set VID/PID to your assigned pair for any production/distributed firmware.
++ */
++#ifndef PICO_USB_VID
++#define PICO_USB_VID 0x2e8au
++#endif
++#ifndef PICO_USB_PID
++#define PICO_USB_PID 0x000au
++#endif
++#define LE16(x) ((x) & 255u), (((x) >> 8) & 255u)
++
++static const u8 dev_desc[] = {
++    18, 1, LE16(0x0200), 0xef, 2, 1, PACKET,
++    LE16(PICO_USB_VID), LE16(PICO_USB_PID), LE16(0x0100), 1, 2, 0, 1,
++};
++static const u8 config_desc[] = {
++    9, 2, LE16(75), 2, 1, 0, 0x80, 50,
++    8, 11, 0, 2, 2, 2, 1, 0,             /* CDC ACM function association */
++    9, 4, 0, 0, 1, 2, 2, 1, 0,          /* communications interface */
++    5, 0x24, 0, LE16(0x0110),             /* CDC header */
++    5, 0x24, 1, 0, 1,                    /* call management */
++    4, 0x24, 2, 2,                       /* ACM line controls/notify */
++    5, 0x24, 6, 0, 1,                    /* CDC union */
++    7, 5, 0x81, 3, LE16(16), 16,
++    9, 4, 1, 0, 2, 0x0a, 0, 0, 0,       /* data interface */
++    7, 5, 0x02, 2, LE16(PACKET), 0,
++    7, 5, 0x82, 2, LE16(PACKET), 0,
++};
++_Static_assert(sizeof(dev_desc) == 18u, "bad USB device descriptor");
++_Static_assert(sizeof(config_desc) == 75u, "bad USB config descriptor");
++static const char manufacturer[] = "Planetesimals";
++static const char product[] = "Pico W RP2040 CDC Console";
++static const u8 def_line[] = { 0x00, 0xc2, 0x01, 0x00, 0, 0, 8 };
++static const u8 lang_en[] = {4, 3, 0x09, 0x04};
++
++enum ctl_stage {
++    WAIT_SETUP, DATA_IN, STATUS_OUT, LINE_OUT, STATUS_IN,
++    SET_ADDRESS, SET_CONFIGURATION, SET_LINE_STATE,
++};
++
++static struct usb_state {
++    u8 tx[TX_CAP];
++    u8 ctrl_reply[PACKET];
++    u8 line[7];
++    const u8 *ctrl_src;
++    unsigned sof;
++    u16 tx_head, tx_tail, ctrl_rem, pending;
++    u8 state, cfg, line_state, ctrl_pid, ctrl_zlp;
++    u8 active, have_sof, rx_pid, tx_pid, notify_pid;
++    u8 rx_len, rx_pos, tx_flight, notify_busy, notify_pending;
++    u8 halted;
++} usb;
++
++static void to_dpram(unsigned offset, const u8 *source, unsigned count)
++{
++    volatile u8 *dest = pico_dpram(offset);
++    for (unsigned i = 0; i < count; ++i) dest[i] = source[i];
++}
++
++static void arm(unsigned ep, unsigned count, unsigned pid)
++{
++    unsigned ctrl = BC_SEL | count | (pid ? BC_DATA1 : 0u);
++    if (!(ep & 1u)) ctrl |= BC_FULL | BC_LAST;
++    /* RP2040 §4.1.2.5.1: stage payload metadata before handing to controller.
++     * Give the RAM arbitration logic ≥12 cycles for CPU/peripheral handoff.
++     */
++    pico_store(BCTRL(ep), ctrl);
++#ifndef PICO_HAL_HOST_TEST
++    __asm__ volatile(".rept 12\n\tnop\n\t.endr" : : : "memory");
++#endif
++    pico_store(BCTRL(ep), ctrl | BC_AVAIL);
++}
++
++static void arm_rx(void)
++{
++    if (!usb.cfg || (usb.halted & (1u << EP_RX))) return;
++    arm(EP_RX, PACKET, usb.rx_pid);
++    usb.rx_pid ^= 1u;
++}
++
++static void clear_control(void)
++{
++    unsigned ab = 0;
++    /* Silicon erratum E2 makes EP_ABORT unsafe before B2. */
++    if ((pico_read(PICO_SYSINFO) >> 28) >= 2u) {
++        if (pico_read(BCTRL(EP0_IN)) & BC_AVAIL) ab |= 1u << EP0_IN;
++        if (pico_read(BCTRL(EP0_OUT)) & BC_AVAIL) ab |= 1u << EP0_OUT;
++        if (ab) {
++            pico_set(EP_ABORT, ab);
++            (void)pico_wait(ABORT_DONE, ab);
++        }
++    }
++    pico_store(BCTRL(EP0_IN), BC_SEL | BC_DATA1);
++    pico_store(BCTRL(EP0_OUT), BC_SEL | BC_DATA1);
++    if (ab) {
++        pico_clear(ABORT_DONE, ab);
++        pico_clear(EP_ABORT, ab);
++    }
++    usb.state = WAIT_SETUP;
++    usb.ctrl_pid = 1;
++    usb.ctrl_zlp = 0;
++}
++
++static void set_cfg(unsigned value)
++{
++    usb.cfg = usb.line_state = usb.tx_flight = usb.halted = 0;
++    usb.notify_busy = usb.notify_pending = 0;
++    usb.rx_pos = usb.rx_len = usb.rx_pid = usb.tx_pid = usb.notify_pid = 0;
++    pico_store(ECTRL(EP_NOTIFY), 0);
++    pico_store(ECTRL(EP_TX), 0);
++    pico_store(ECTRL(EP_RX), 0);
++    pico_store(BCTRL(EP_NOTIFY), BC_SEL);
++    pico_store(BCTRL(EP_TX), BC_SEL);
++    pico_store(BCTRL(EP_RX), BC_SEL);
++    pico_clear(BUFF_STATUS, (1u << EP_NOTIFY) | (1u << EP_TX) | (1u << EP_RX));
++    if (!value) return;
++    usb.cfg = 1;
++    pico_store(ECTRL(EP_NOTIFY), EC_ENABLED | EC_IRQ_BUF | (3u << 26) | notify_ram);
++    pico_store(ECTRL(EP_TX), EC_ENABLED | EC_IRQ_BUF | (2u << 26) | tx_ram);
++    pico_store(ECTRL(EP_RX), EC_ENABLED | EC_IRQ_BUF | (2u << 26) | rx_ram);
++    arm_rx();
++}
++
++static void reset_bus(void)
++{
++    pico_store(DEV_ADDR, 0);
++    pico_clear(BUFF_STATUS, 0xffffffffu);
++    usb.have_sof = 0;
++    clear_control();
++    set_cfg(0);
++    for (unsigned i = 0; i < sizeof(def_line); ++i) usb.line[i] = def_line[i];
++}
++
++static void control_stall(unsigned in)
++{
++    unsigned ep = in ? EP0_IN : EP0_OUT;
++    usb.state = WAIT_SETUP;
++    pico_set(STALL_ARM, 1u << ep);
++    pico_store(BCTRL(ep), BC_STALL);
++}
++
++static void control_ack(unsigned state, unsigned pending)
++{
++    usb.state = state;
++    usb.pending = (u16)pending;
++    arm(EP0_IN, 0, 1);
++}
++
++static void control_next(void)
++{
++    unsigned n = usb.ctrl_rem;
++    if (!n && !usb.ctrl_zlp) {
++        usb.state = STATUS_OUT;
++        arm(EP0_OUT, 0, 1);
++        return;
++    }
++    if (n > PACKET) n = PACKET;
++    if (n == 0) usb.ctrl_zlp = 0;
++    else {
++        to_dpram(EP0_OFFSET, usb.ctrl_src, n);
++        usb.ctrl_src += n;
++        usb.ctrl_rem -= (u16)n;
++    }
++    arm(EP0_IN, n, usb.ctrl_pid);
++    usb.ctrl_pid ^= 1u;
++}
++
++static void control_reply(const u8 *desc, unsigned count, unsigned limit)
++{
++    usb.ctrl_src = desc;
++    usb.ctrl_rem = (u16)(count < limit ? count : limit);
++    usb.ctrl_zlp = (u8)(count < limit && (count & (PACKET-1u)) == 0u);
++    usb.state = DATA_IN;
++    control_next();
++}
++
++static int endpoint_index(unsigned addr)
++{
++    switch (addr) {
++    case 0x00: return EP0_OUT;
++    case 0x80: return EP0_IN;
++    case 0x81: return usb.cfg ? (int)EP_NOTIFY : -1;
++    case 0x02: return usb.cfg ? (int)EP_RX : -1;
++    case 0x82: return usb.cfg ? (int)EP_TX : -1;
++    default: return -1;
++    }
++}
++
++static void get_descriptor(unsigned value, unsigned index, unsigned limit)
++{
++    unsigned type = value >> 8, id = value & 255u;
++    if (type == 1u && !id && !index)
++        return control_reply(dev_desc, sizeof(dev_desc), limit);
++    if (type == 2u && !id && !index)
++        return control_reply(config_desc, sizeof(config_desc), limit);
++    if (type == 3u) {
++        if (!id) return control_reply(lang_en, sizeof(lang_en), limit);
++        const char *str = id == 1u ? manufacturer : id == 2u ? product : (const char *)0;
++        if (str && index == 0x0409u) {
++            unsigned i = 0;
++            for (; str[i] && i < 31; ++i) {
++                usb.ctrl_reply[2u + i*2u] = (u8)str[i];
++                usb.ctrl_reply[3u + i*2u] = 0;
++            }
++            usb.ctrl_reply[0] = (u8)(2u + i*2u);
++            usb.ctrl_reply[1] = 3;
++            return control_reply(usb.ctrl_reply, usb.ctrl_reply[0], limit);
++        }
++    }
++    /* High speed/qualifier and unadvertised features are not supported. */
++    control_stall(1);
++}
++
++static void setup(void)
++{
++    unsigned first = pico_read(PICO_USB_DPRAM);
++    unsigned second = pico_read(PICO_USB_DPRAM + 4u);
++    unsigned type = first & 255u, req = (first >> 8) & 255u;
++    unsigned value = first >> 16, index = second & 65535u, limit = second >> 16;
++    clear_control();
++
++    if (type == 0x80u) {
++        if (req == 6u) return get_descriptor(value, index, limit);
++        if (index == 0 && value == 0 && req == 8u && limit == 1u) {
++            usb.ctrl_reply[0] = usb.cfg;
++            return control_reply(usb.ctrl_reply, 1, limit);
++        }
++    } else if (type == 0x00u && index == 0 && limit == 0) {
++        if (req == 5u && value <= 127u && !usb.cfg)
++            return control_ack(SET_ADDRESS, value);
++        if (req == 9u && value <= 1u)
++            return control_ack(SET_CONFIGURATION, value);
++    } else if (type == 0x81u && index < 2u && usb.cfg &&
++               req == 10u && value == 0 && limit == 1u) {
++        usb.ctrl_reply[0] = 0; /* Both interfaces have one alternate setting. */
++        return control_reply(usb.ctrl_reply, 1, limit);
++    } else if (type == 0x01u && usb.cfg && req == 11u &&
++               index < 2u && value == 0u && limit == 0u) {
++        return control_ack(STATUS_IN, 0);
++    } else if (type == 0xa1u && usb.cfg && index == 0 &&
++               req == 0x21u && value == 0 && limit == 7) {
++        return control_reply(usb.line, sizeof(usb.line), limit);
++    } else if (type == 0x21u && usb.cfg && index == 0) {
++        if (req == 0x20u && value == 0 && limit == 7) {
++            usb.state = LINE_OUT;
++            arm(EP0_OUT, 7, 1);
++            return;
++        }
++        if (req == 0x22u && limit == 0)
++            return control_ack(SET_LINE_STATE, value & 3u);
++        if (req == 0x23u && limit == 0)
++            return control_ack(STATUS_IN, 0); /* USB BREAK has no physical UART. */
++    }
++
++    /* GET_STATUS: bus powered, no remote wake, optional endpoint halt. */
++    if (req == 0 && value == 0 && limit == 2) {
++        int endpoint = type == 0x82u ? endpoint_index(index) : -1;
++        if ((type == 0x80u && index == 0) ||
++            (type == 0x81u && index < 2u && usb.cfg) || endpoint >= 0) {
++            usb.ctrl_reply[0] = endpoint >= 0 && (usb.halted & (1u << endpoint)) ? 1 : 0;
++            usb.ctrl_reply[1] = 0;
++            return control_reply(usb.ctrl_reply, 2, limit);
++        }
++    }
++    if (type == 0x02u && value == 0 && limit == 0 && (req == 1u || req == 3u)) {
++        int ep = endpoint_index(index);
++        if (ep >= (int)EP_NOTIFY) {
++            if (req == 3u) {
++                usb.halted |= (u8)(1u << ep);
++                pico_store(BCTRL((unsigned)ep), BC_STALL);
++            } else {
++                usb.halted &= (u8)~(1u << ep);
++                pico_store(BCTRL((unsigned)ep), BC_SEL);
++                if (ep == (int)EP_RX) {
++                    usb.rx_pid = usb.rx_pos = usb.rx_len = 0;
++                    arm_rx();
++                } else if (ep == (int)EP_TX) {
++                    usb.tx_pid = usb.tx_flight = 0;
++                } else {
++                    usb.notify_pid = usb.notify_busy = 0;
++                }
++            }
++            return control_ack(STATUS_IN, 0);
++        }
++    }
++    /* An OUT setup with no data stage has an IN status transaction. */
++    control_stall((type & 0x80u) != 0 || limit == 0);
++}
++
++static void notify_host(void)
++{
++    if (!usb.cfg || !usb.notify_pending || usb.notify_busy ||
++        (usb.halted & (1u << EP_NOTIFY))) return;
++    static const u8 packet[10] = { 0xa1, 0x20, 0, 0, 0, 0, 2, 0, 0, 0 };
++    /* DSR and DCD follow the terminal DTR signal. */
++    to_dpram(notify_ram, packet, sizeof(packet));
++    if (usb.line_state & 1u) pico_dpram(notify_ram)[8] = 3;
++    usb.notify_pending = 0;
++    usb.notify_busy = 1;
++    arm(EP_NOTIFY, sizeof(packet), usb.notify_pid);
++    usb.notify_pid ^= 1u;
++}
++
++static void ep_done(unsigned ep)
++{
++    if (ep == EP0_IN) {
++        switch (usb.state) {
++        case DATA_IN: control_next(); return;
++        case SET_ADDRESS: pico_store(DEV_ADDR, usb.pending); break;
++        case SET_CONFIGURATION: set_cfg(usb.pending); break;
++        case SET_LINE_STATE:
++            usb.line_state = (u8)usb.pending;
++            usb.notify_pending = 1;
++            break;
++        case STATUS_IN: break;
++        default: return;
++        }
++        usb.state = WAIT_SETUP;
++    } else if (ep == EP0_OUT) {
++        if (usb.state == LINE_OUT) {
++            if ((pico_read(BCTRL(EP0_OUT)) & BC_LEN) != sizeof(usb.line))
++                return control_stall(1);
++            volatile u8 *src = pico_dpram(EP0_OFFSET);
++            for (unsigned i = 0; i < sizeof(usb.line); ++i) usb.line[i] = src[i];
++            control_ack(STATUS_IN, 0);
++        } else if (usb.state == STATUS_OUT) {
++            usb.state = WAIT_SETUP;
++        }
++    } else if (ep == EP_RX && usb.cfg) {
++        unsigned n = pico_read(BCTRL(EP_RX)) & BC_LEN;
++        usb.rx_pos = 0;
++        usb.rx_len = (u8)(n <= PACKET ? n : 0);
++        if (!usb.rx_len) arm_rx();
++    } else if (ep == EP_TX) {
++        usb.tx_tail = (u16)((usb.tx_tail + usb.tx_flight) & TX_MASK);
++        usb.tx_flight = 0;
++    } else if (ep == EP_NOTIFY) {
++        usb.notify_busy = 0;
++    }
++}
++
++static void flush_tx(void)
++{
++    unsigned count = (usb.tx_head - usb.tx_tail) & TX_MASK;
++    if (!count || !pico_usb_connected() || usb.tx_flight ||
++        (usb.halted & (1u << EP_TX))) return;
++
++    /* Erratum E15: do not enable a new bulk-IN packet near end-of-frame.
++     * Robust when serviced at sub-frame cadence and TIMER is at 1us/tick.
++     * This is not a guarantee on all controller/hub/reset combinations.
++     */
++    unsigned offset = pico_read(PICO_TIMERAWL) - usb.sof;
++    if (usb.have_sof && offset >= 750u && offset < 1000u) return;
++    if (count > PACKET) count = PACKET;
++    volatile u8 *p = pico_dpram(tx_ram);
++    for (unsigned i = 0; i < count; ++i) p[i] = usb.tx[(usb.tx_tail+i) & TX_MASK];
++    usb.tx_flight = (u8)count;
++    arm(EP_TX, count, usb.tx_pid);
++    usb.tx_pid ^= 1u;
++}
++
++void pico_usb_init(void)
++{
++    usb.active = 0;
++    if (!(pico_read(PICO_CLOCKS + 0x54u) & CLOCK_ENABLE)) return;
++    pico_set(PICO_RESETS, RESET_USBCTRL);
++    pico_clear(PICO_RESETS, RESET_USBCTRL);
++    if (!pico_wait(PICO_RESETS + 8u, RESET_USBCTRL)) return;
++    for (unsigned i = 0; i < 0x240u; i += 4) pico_store(PICO_USB_DPRAM + i, 0);
++    usb.tx_head = usb.tx_tail = 0;
++    pico_store(INTE, 0); /* Use raw status polling; never assert the NVIC line. */
++    pico_store(MUXING, 0x09u); /* Internal PHY and soft connect. */
++    pico_store(POWER, 0x0cu);  /* No dedicated VBUS sense pin. */
++    pico_store(MAIN_CTRL, 1);  /* Controller enabled in device mode. */
++    pico_store(SIE_CTRL, SIE_ONEBUF);
++    reset_bus();
++    usb.active = 1;
++    pico_set(SIE_CTRL, SIE_PULLUP);
++}
++
++void pico_usb_poll(void)
++{
++    if (!usb.active) return;
++    /* Enough iterations for concurrent EP0 and data traffic without starving
++     * an early kernel scheduler or console from a chatty host.
++     */
++    for (unsigned quota = 0; quota < 6u; ++quota) {
++        unsigned status = pico_read(INTR) & (I_STATUS | I_RESET | I_SETUP | I_SOF);
++        if (!status) break;
++        if (status & I_RESET) {
++            pico_clear(SIE_STATUS, SIE_RESET);
++            reset_bus();
++            /* A setup packet may have arrived immediately after reset. */
++            continue;
++        }
++        if (status & I_SOF) {
++            (void)pico_read(SOF_RD); /* Silences current DEV_SOF flag. */
++            usb.sof = pico_read(PICO_TIMERAWL);
++            usb.have_sof = 1;
++        }
++        if (status & I_STATUS) {
++            unsigned done = pico_read(BUFF_STATUS) & 0x37u;
++            for (unsigned ep = 0; done && ep <= EP_RX; ++ep) {
++                unsigned bit = 1u << ep;
++                if (!(done & bit)) continue;
++                done &= ~bit;
++                pico_clear(BUFF_STATUS, bit);
++                ep_done(ep);
++            }
++        }
++        if (status & I_SETUP) {
++            pico_clear(SIE_STATUS, SIE_SETUP);
++            setup();
++        }
++    }
++    if (pico_read(SIE_STATUS) & SIE_ERRORS)
++        pico_clear(SIE_STATUS, SIE_ERRORS);
++    notify_host();
++    flush_tx();
++}
++
++int pico_usb_configured(void) { return usb.active && usb.cfg; }
++int pico_usb_connected(void) { return pico_usb_configured() && (usb.line_state & 1u); }
++
++unsigned pico_usb_rx_pending(void)
++{
++    return usb.cfg ? (unsigned)(usb.rx_len - usb.rx_pos) : 0;
++}
++
++int pico_usb_getchar(void)
++{
++    if (!usb.cfg || usb.rx_pos == usb.rx_len) return -1;
++    int byte = pico_dpram(rx_ram)[usb.rx_pos++];
++    if (usb.rx_pos == usb.rx_len) { usb.rx_pos = usb.rx_len = 0; arm_rx(); }
++    return byte;
++}
++
++unsigned pico_usb_write(const void *bytes, unsigned count)
++{
++    const u8 *p = bytes;
++    unsigned room = (usb.tx_tail - usb.tx_head - 1u) & TX_MASK;
++    if (count > room) count = room;
++    for (unsigned i = 0; i < count; ++i)
++        usb.tx[(usb.tx_head+i) & TX_MASK] = p[i];
++    usb.tx_head = (u16)((usb.tx_head+count) & TX_MASK);
++    return count;
++}
++
++/* Linux tty queue introspection; same core HAL as preboot. */
++unsigned pico_usb_write_room(void)
++{
++    return (usb.tx_tail - usb.tx_head - 1u) & TX_MASK;
++}
++unsigned pico_usb_queued(void)
++{
++    return (usb.tx_head - usb.tx_tail) & TX_MASK;
++}
+--- /dev/null
++++ b/drivers/tty/pico-console/rp2040_hal_mmio.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef RP2040_HAL_MMIO_H
++#define RP2040_HAL_MMIO_H
++
++#define PICO_USB_BASE  0x50110000u
++#define PICO_USB_DPRAM 0x50100000u
++#define PICO_RESETS    0x4000c000u
++#define PICO_IO_BANK0  0x40014000u
++#define PICO_PADS      0x4001c000u
++#define PICO_ADC       0x4004c000u
++#define PICO_CLOCKS    0x40008000u
++#define PICO_SYSINFO   0x40000000u
++#define PICO_TIMERAWL  0x40054028u
++#define RESET_USBCTRL  (1u << 24)
++#define RESET_BANK0    ((1u << 8) | (1u << 5))
++#define RESET_ADC      (1u << 0)
++#define CLOCK_ENABLE   (1u << 11)
++
++#ifdef PICO_HAL_HOST_TEST
++unsigned pico_read(unsigned address);
++void pico_store(unsigned address, unsigned value);
++void pico_set(unsigned address, unsigned bits);
++void pico_clear(unsigned address, unsigned bits);
++volatile unsigned char *pico_dpram(unsigned offset);
++#else
++static inline unsigned pico_read(unsigned address)
++{
++    return *(volatile unsigned *)(unsigned long)address;
++}
++static inline void pico_store(unsigned address, unsigned value)
++{
++    *(volatile unsigned *)(unsigned long)address = value;
++}
++static inline void pico_set(unsigned address, unsigned bits)
++{
++    pico_store(address + 0x2000u, bits);
++}
++static inline void pico_clear(unsigned address, unsigned bits)
++{
++    pico_store(address + 0x3000u, bits);
++}
++static inline volatile unsigned char *pico_dpram(unsigned offset)
++{
++    return (volatile unsigned char *)(unsigned long)(PICO_USB_DPRAM + offset);
++}
++#endif
++
++/* Brief, bounded register waits, leaving interrupts disabled state unchanged. */
++static inline int pico_wait(unsigned address, unsigned bits)
++{
++    unsigned n = 100000u;
++    while (n--) {
++        if ((pico_read(address) & bits) == bits)
++            return 1;
++    }
++    return 0;
++}
++#endif
+--- a/drivers/tty/tty_io.c
++++ b/drivers/tty/tty_io.c
+@@ -3630,6 +3630,19 @@
+ 	}
+ }
+ 
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && \
++    !defined(CONFIG_SYSFS) && !defined(CONFIG_DEVTMPFS) && \
++    !defined(CONFIG_SERIAL_CORE) && !defined(CONFIG_VT) && \
++    !defined(CONFIG_UNIX98_PTYS) && !defined(CONFIG_LEGACY_PTYS) && \
++    !defined(CONFIG_TTY_PRINTK)
++#define RP2040_STATIC_TTY_ONLY
++#endif
++
++/* With the dedicated single Pico console, /dev nodes are supplied by
++ * initramfs. There is no sysfs/devtmpfs to publish class devices to.
++ * Keep the genuine cdev registrations and tty file operations.
++ */
++#ifndef RP2040_STATIC_TTY_ONLY
+ static char *tty_devnode(struct device *dev, umode_t *mode)
+ {
+ 	if (!mode)
+@@ -3650,10 +3663,12 @@
+ }
+ 
+ postcore_initcall(tty_class_init);
++#endif /* RP2040_STATIC_TTY_ONLY */
+ 
+ /* 3/2004 jmc: why do these devices exist? */
+ static struct cdev tty_cdev, console_cdev;
+ 
++#ifndef RP2040_STATIC_TTY_ONLY
+ static ssize_t show_cons_active(struct device *dev,
+ 				struct device_attribute *attr, char *buf)
+ {
+@@ -3699,6 +3714,7 @@
+ };
+ 
+ ATTRIBUTE_GROUPS(cons_dev);
++#endif
+ 
+ static struct device *consdev;
+ 
+@@ -3719,17 +3735,21 @@
+ 	if (cdev_add(&tty_cdev, MKDEV(TTYAUX_MAJOR, 0), 1) ||
+ 	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 0), 1, "/dev/tty") < 0)
+ 		panic("Couldn't register /dev/tty driver\n");
++#ifndef RP2040_STATIC_TTY_ONLY
+ 	device_create(tty_class, NULL, MKDEV(TTYAUX_MAJOR, 0), NULL, "tty");
++#endif
+ 
+ 	cdev_init(&console_cdev, &console_fops);
+ 	if (cdev_add(&console_cdev, MKDEV(TTYAUX_MAJOR, 1), 1) ||
+ 	    register_chrdev_region(MKDEV(TTYAUX_MAJOR, 1), 1, "/dev/console") < 0)
+ 		panic("Couldn't register /dev/console driver\n");
++#ifndef RP2040_STATIC_TTY_ONLY
+ 	consdev = device_create_with_groups(tty_class, NULL,
+ 					    MKDEV(TTYAUX_MAJOR, 1), NULL,
+ 					    cons_dev_groups, "console");
+ 	if (IS_ERR(consdev))
+ 		consdev = NULL;
++#endif
+ 
+ #ifdef CONFIG_VT
+ 	vty_init(&console_fops);

@@ -1,0 +1,805 @@
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -119,6 +119,118 @@
+  * PATH_MAX includes the nul terminator --RR.
+  */
+ 
++
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Stock RP2040 has 64 main SRAM pages. A PATH_MAX (4096-byte) object
++ * for every short filename is disproportionately costly in SLOB.
++ * Use a small kmalloc-backed embedded name, and retain the full
++ * names_cache page fallback for long names.  Direct __getname callers
++ * outside this API keep the original allocation size and behavior. */
++#define RP2040_NAME_BYTES 256
++#define RP2040_EMBEDDED_NAME_MAX \
++	(RP2040_NAME_BYTES - offsetof(struct filename, iname))
++
++void putname(struct filename *name)
++{
++	BUG_ON(name->refcnt <= 0);
++	if (--name->refcnt > 0)
++		return;
++	if (name->name != name->iname)
++		__putname(name->name);
++	kfree(name);
++}
++
++struct filename *
++getname_flags(const char __user *filename, int flags, int *empty)
++{
++	struct filename *result;
++	char *kname;
++	int len;
++
++	result = audit_reusename(filename);
++	if (result)
++		return result;
++	result = kmalloc(RP2040_NAME_BYTES, GFP_KERNEL);
++	if (unlikely(!result))
++		return ERR_PTR(-ENOMEM);
++
++	kname = (char *)result->iname;
++	result->name = kname;
++	len = strncpy_from_user(kname, filename, RP2040_EMBEDDED_NAME_MAX);
++	if (unlikely(len < 0)) {
++		kfree(result);
++		return ERR_PTR(len);
++	}
++	if (unlikely(len == RP2040_EMBEDDED_NAME_MAX)) {
++		/* The small object remains the struct filename owner. */
++		kname = __getname();
++		if (unlikely(!kname)) {
++			kfree(result);
++			return ERR_PTR(-ENOMEM);
++		}
++		result->name = kname;
++		len = strncpy_from_user(kname, filename, PATH_MAX);
++		if (unlikely(len < 0 || len == PATH_MAX)) {
++			__putname(kname);
++			kfree(result);
++			return ERR_PTR(len < 0 ? len : -ENAMETOOLONG);
++		}
++	}
++
++	result->refcnt = 1;
++	if (unlikely(!len)) {
++		if (empty)
++			*empty = 1;
++		if (!(flags & LOOKUP_EMPTY)) {
++			putname(result);
++			return ERR_PTR(-ENOENT);
++		}
++	}
++	result->uptr = filename;
++	result->aname = NULL;
++	audit_getname(result);
++	return result;
++}
++
++struct filename *
++getname(const char __user *filename)
++{
++	return getname_flags(filename, 0, NULL);
++}
++
++struct filename *
++getname_kernel(const char *filename)
++{
++	struct filename *result;
++	size_t len = strlen(filename) + 1;
++
++	if (len > PATH_MAX)
++		return ERR_PTR(-ENAMETOOLONG);
++	if (len <= RP2040_EMBEDDED_NAME_MAX) {
++		result = kmalloc(offsetof(struct filename, iname) + len,
++				 GFP_KERNEL);
++		if (unlikely(!result))
++			return ERR_PTR(-ENOMEM);
++		result->name = result->iname;
++	} else {
++		result = kmalloc(offsetof(struct filename, iname[1]),
++				 GFP_KERNEL);
++		if (unlikely(!result))
++			return ERR_PTR(-ENOMEM);
++		result->name = __getname();
++		if (unlikely(!result->name)) {
++			kfree(result);
++			return ERR_PTR(-ENOMEM);
++		}
++	}
++	memcpy((char *)result->name, filename, len);
++	result->uptr = NULL;
++	result->aname = NULL;
++	result->refcnt = 1;
++	audit_getname(result);
++	return result;
++}
++#else
+ #define EMBEDDED_NAME_MAX	(PATH_MAX - offsetof(struct filename, iname))
+ 
+ struct filename *
+@@ -256,6 +368,8 @@
+ 		__putname(name);
+ }
+ 
++#endif /* CONFIG_RP2040_NATIVE_EXPERIMENTAL */
++
+ static int check_acl(struct inode *inode, int mask)
+ {
+ #ifdef CONFIG_FS_POSIX_ACL
+--- a/include/linux/memblock.h
++++ b/include/linux/memblock.h
+@@ -17,7 +17,13 @@
+ #include <linux/init.h>
+ #include <linux/mm.h>
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* One fixed SRAM bank; bootloader and linker use a small reserve list.
++ * memblock_allow_resize still enables growth if additional entries arise. */
++#define INIT_MEMBLOCK_REGIONS	16
++#else
+ #define INIT_MEMBLOCK_REGIONS	128
++#endif
+ #define INIT_PHYSMEM_REGIONS	4
+ 
+ /* Definition of memblock flags. */
+--- a/include/linux/percpu.h
++++ b/include/linux/percpu.h
+@@ -25,7 +25,14 @@
+ #endif
+ 
+ /* minimum unit size, also is the maximum supported allocation size */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* One CPU, 64 pages of SRAM. Exact V4 architecture test-harness
++ * measurements found only 1700 bytes used at rootfs OOM. Use a
++ * bounded 8KiB unit; allocator grows genuine new chunks as needed. */
++#define PCPU_MIN_UNIT_SIZE		PFN_ALIGN(8 << 10)
++#else
+ #define PCPU_MIN_UNIT_SIZE		PFN_ALIGN(32 << 10)
++#endif
+ 
+ /*
+  * Percpu allocator can serve percpu allocations before slab is
+@@ -35,7 +42,11 @@
+  * larger than PERCPU_DYNAMIC_EARLY_SIZE.
+  */
+ #define PERCPU_DYNAMIC_EARLY_SLOTS	128
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define PERCPU_DYNAMIC_EARLY_SIZE	(4 << 10)
++#else
+ #define PERCPU_DYNAMIC_EARLY_SIZE	(12 << 10)
++#endif
+ 
+ /*
+  * PERCPU_DYNAMIC_RESERVE indicates the amount of free area to piggy
+@@ -48,7 +59,9 @@
+  * both defconfig and a distro config on x86_64 and 32.  More
+  * intelligent way to determine this would be nice.
+  */
+-#if BITS_PER_LONG > 32
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define PERCPU_DYNAMIC_RESERVE		(8 << 10)
++#elif BITS_PER_LONG > 32
+ #define PERCPU_DYNAMIC_RESERVE		(28 << 10)
+ #else
+ #define PERCPU_DYNAMIC_RESERVE		(20 << 10)
+--- a/include/linux/pid_namespace.h
++++ b/include/linux/pid_namespace.h
+@@ -15,7 +15,12 @@
+        void *page;
+ };
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define BITS_PER_PAGE		4096
++#else
+ #define BITS_PER_PAGE		(PAGE_SIZE * 8)
++#endif
++#define PIDMAP_BYTES		(BITS_PER_PAGE / 8)
+ #define BITS_PER_PAGE_MASK	(BITS_PER_PAGE-1)
+ #define PIDMAP_ENTRIES		((PID_MAX_LIMIT+BITS_PER_PAGE-1)/BITS_PER_PAGE)
+ 
+--- a/include/linux/threads.h
++++ b/include/linux/threads.h
+@@ -30,8 +30,13 @@
+  * A maximum of 4 million PIDs should be enough for a while.
+  * [NOTE: PID/TIDs are limited to 2^29 ~= 500+ million, see futex.h.]
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Keep the existing 4096 default as the hard maximum on 256 KiB SRAM. */
++#define PID_MAX_LIMIT 4096
++#else
+ #define PID_MAX_LIMIT (CONFIG_BASE_SMALL ? PAGE_SIZE * 8 : \
+ 	(sizeof(long) > 4 ? 4 * 1024 * 1024 : PID_MAX_DEFAULT))
++#endif
+ 
+ /*
+  * Define a minimum number of pids per cpu.  Heuristically based
+--- a/include/linux/tty.h
++++ b/include/linux/tty.h
+@@ -308,7 +308,14 @@
+ 	void *driver_data;
+ 	struct list_head tty_files;
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Circular N_TTY read and echo buffers need a power of two. 1024
++ * preserves canonical lines >= POSIX MAX_CANON and echo watermarks;
++ * the trade-off is backpressure earlier on this single serial console. */
++#define N_TTY_BUF_SIZE 1024
++#else
+ #define N_TTY_BUF_SIZE 4096
++#endif
+ 
+ 	int closing;
+ 	unsigned char *write_buf;
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -53,11 +53,21 @@
+ 
+ #define N_ALIGN(len) ((((len) + 1) & ~3) + 2)
+ 
++/* The experimental 256KiB RP2040 has a tiny built-in archive.  Bound
++ * this boot-only parser, not the runtime VFS PATH_MAX ABI.  In SLOB,
++ * the upstream 4098 + 8195-byte buffers consume 24KiB of whole pages. */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define INITRAMFS_PATH_MAX 256
++#else
++#define INITRAMFS_PATH_MAX PATH_MAX
++#endif
++
++
+ static __initdata struct hash {
+ 	int ino, minor, major;
+ 	umode_t mode;
+ 	struct hash *next;
+-	char name[N_ALIGN(PATH_MAX)];
++	char name[N_ALIGN(INITRAMFS_PATH_MAX)];
+ } *head[32];
+ 
+ static inline int hash(int major, int minor, int ino)
+@@ -259,13 +269,25 @@
+ 		return 1;
+ 	}
+ 	parse_header(collected);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* newc namesize includes the terminating NUL.  Reject invalid
++	 * lengths rather than silently skipping a required boot file. */
++	if (name_len < 2 || name_len > INITRAMFS_PATH_MAX) {
++		error("initramfs filename exceeds RP2040 boot path limit");
++		return 1;
++	}
++	if (S_ISLNK(mode) && (!body_len || body_len > INITRAMFS_PATH_MAX)) {
++		error("initramfs symlink exceeds RP2040 boot path limit");
++		return 1;
++	}
++#endif
+ 	next_header = this_header + N_ALIGN(name_len) + body_len;
+ 	next_header = (next_header + 3) & ~3;
+ 	state = SkipIt;
+-	if (name_len <= 0 || name_len > PATH_MAX)
++	if (name_len <= 0 || name_len > INITRAMFS_PATH_MAX)
+ 		return 0;
+ 	if (S_ISLNK(mode)) {
+-		if (body_len > PATH_MAX)
++		if (body_len > INITRAMFS_PATH_MAX)
+ 			return 0;
+ 		collect = collected = symlink_buf;
+ 		remains = N_ALIGN(name_len) + body_len;
+@@ -323,8 +345,25 @@
+ 
+ static __initdata int wfd;
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Collected filenames now fit a bounded allocation. Reject missing or
++ * embedded NUL bytes before passing a path to any string/VFS operation. */
++static int __init rp2040_initramfs_name_valid(const char *name)
++{
++	return name_len >= 2 && name_len <= INITRAMFS_PATH_MAX &&
++	       name[name_len - 1] == '\0' &&
++	       !memchr(name, '\0', name_len - 1);
++}
++#endif
++
+ static int __init do_name(void)
+ {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	if (!rp2040_initramfs_name_valid(collected)) {
++		error("invalid RP2040 initramfs filename");
++		return 1;
++	}
++#endif
+ 	state = SkipIt;
+ 	next_state = Reset;
+ 	if (strcmp(collected, "TRAILER!!!") == 0) {
+@@ -388,6 +427,14 @@
+ 
+ static int __init do_symlink(void)
+ {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	if (!rp2040_initramfs_name_valid(collected) ||
++	    !body_len || body_len > INITRAMFS_PATH_MAX ||
++	    memchr(collected + N_ALIGN(name_len), '\0', body_len)) {
++		error("invalid RP2040 initramfs symlink");
++		return 1;
++	}
++#endif
+ 	collected[N_ALIGN(name_len) + body_len] = '\0';
+ 	clean_path(collected, 0);
+ 	sys_symlink(collected + N_ALIGN(name_len), collected);
+@@ -454,8 +501,8 @@
+ 	static __initdata char msg_buf[64];
+ 
+ 	header_buf = kmalloc(110, GFP_KERNEL);
+-	symlink_buf = kmalloc(PATH_MAX + N_ALIGN(PATH_MAX) + 1, GFP_KERNEL);
+-	name_buf = kmalloc(N_ALIGN(PATH_MAX), GFP_KERNEL);
++	symlink_buf = kmalloc(INITRAMFS_PATH_MAX + N_ALIGN(INITRAMFS_PATH_MAX) + 1, GFP_KERNEL);
++	name_buf = kmalloc(N_ALIGN(INITRAMFS_PATH_MAX), GFP_KERNEL);
+ 
+ 	if (!header_buf || !symlink_buf || !name_buf)
+ 		panic("can't allocate buffers");
+--- a/kernel/irq/internals.h
++++ b/kernel/irq/internals.h
+@@ -9,7 +9,13 @@
+ #include <linux/kernel_stat.h>
+ 
+ #ifdef CONFIG_SPARSE_IRQ
+-# define IRQ_BITMAP_BITS	(NR_IRQS + 8196)
++# ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* RP2040 has 26 physical IRQs (32 NVIC slots) and no hotplug irq domains.
++ * 64 accommodates all hardware vectors and generic legacy IRQ indices. */
++#  define IRQ_BITMAP_BITS	64
++# else
++#  define IRQ_BITMAP_BITS	(NR_IRQS + 8196)
++# endif
+ #else
+ # define IRQ_BITMAP_BITS	NR_IRQS
+ #endif
+--- a/kernel/pid.c
++++ b/kernel/pid.c
+@@ -169,7 +169,7 @@
+ 	max_scan = DIV_ROUND_UP(pid_max, BITS_PER_PAGE) - !offset;
+ 	for (i = 0; i <= max_scan; ++i) {
+ 		if (unlikely(!map->page)) {
+-			void *page = kzalloc(PAGE_SIZE, GFP_KERNEL);
++			void *page = kzalloc(PIDMAP_BYTES, GFP_KERNEL);
+ 			/*
+ 			 * Free the page if someone raced with us
+ 			 * installing it:
+@@ -597,7 +597,7 @@
+ 				PIDS_PER_CPU_MIN * num_possible_cpus());
+ 	pr_info("pid_max: default: %u minimum: %u\n", pid_max, pid_max_min);
+ 
+-	init_pid_ns.pidmap[0].page = kzalloc(PAGE_SIZE, GFP_KERNEL);
++	init_pid_ns.pidmap[0].page = kzalloc(PIDMAP_BYTES, GFP_KERNEL);
+ 	/* Reserve PID 0. We never call free_pidmap(0) */
+ 	set_bit(0, init_pid_ns.pidmap[0].page);
+ 	atomic_dec(&init_pid_ns.pidmap[0].nr_free);
+--- a/kernel/pid_namespace.c
++++ b/kernel/pid_namespace.c
+@@ -97,7 +97,7 @@
+ 	if (ns == NULL)
+ 		goto out;
+ 
+-	ns->pidmap[0].page = kzalloc(PAGE_SIZE, GFP_KERNEL);
++	ns->pidmap[0].page = kzalloc(PIDMAP_BYTES, GFP_KERNEL);
+ 	if (!ns->pidmap[0].page)
+ 		goto out_free;
+ 
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -2249,7 +2249,14 @@
+  */
+ void console_unlock(void)
+ {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* The Pico W console, PL011 and earlycon do not use CON_EXTENDED.
++	 * Limit this always-resident console formatting scratch only.
++	 * Keep the full dynamically allocated /dev/kmsg per-reader buffer. */
++	static char ext_text[1024];
++#else
+ 	static char ext_text[CONSOLE_EXT_LOG_MAX];
++#endif
+ 	static char text[LOG_LINE_MAX + PREFIX_MAX];
+ 	static u64 seen_seq;
+ 	unsigned long flags;
+--- a/kernel/time/posix-timers.c
++++ b/kernel/time/posix-timers.c
+@@ -65,7 +65,12 @@
+  */
+ static struct kmem_cache *posix_timers_cache;
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Preserve POSIX timer API and IDs; only use fewer collision buckets. */
++static DEFINE_HASHTABLE(posix_timers_hashtable, 4);
++#else
+ static DEFINE_HASHTABLE(posix_timers_hashtable, 9);
++#endif
+ static DEFINE_SPINLOCK(hash_lock);
+ 
+ /*
+--- a/kernel/workqueue.c
++++ b/kernel/workqueue.c
+@@ -5387,8 +5387,15 @@
+ 	system_wq = alloc_workqueue("events", 0, 0);
+ 	system_highpri_wq = alloc_workqueue("events_highpri", WQ_HIGHPRI, 0);
+ 	system_long_wq = alloc_workqueue("events_long", 0, 0);
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP)
++    /* The sole Linux CPU is CPU0. Retain a separate workqueue and flush
++     * domain, but share the normal CPU0 worker pool rather than create
++     * an idle unbound worker/stack for this fixed single-core profile. */
++    system_unbound_wq = alloc_workqueue("events_unbound", 0, WQ_UNBOUND_MAX_ACTIVE);
++#else
+ 	system_unbound_wq = alloc_workqueue("events_unbound", WQ_UNBOUND,
+ 					    WQ_UNBOUND_MAX_ACTIVE);
++#endif
+ 	system_freezable_wq = alloc_workqueue("events_freezable",
+ 					      WQ_FREEZABLE, 0);
+ 	system_power_efficient_wq = alloc_workqueue("events_power_efficient",
+--- a/mm/backing-dev.c
++++ b/mm/backing-dev.c
+@@ -246,8 +246,14 @@
+ {
+ 	int err;
+ 
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_BLOCK) && !defined(CONFIG_SWAP)
++    /* RAMFS has no backing-device writeback. Retain normal BDI setup
++     * and delayed-work handling on the already existing worker pool. */
++    bdi_wq = system_wq;
++#else
+ 	bdi_wq = alloc_workqueue("writeback", WQ_MEM_RECLAIM | WQ_FREEZABLE |
+ 					      WQ_UNBOUND | WQ_SYSFS, 0);
++#endif
+ 	if (!bdi_wq)
+ 		return -ENOMEM;
+ 
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -631,6 +631,26 @@
+ 			return error;
+ 	}
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    /* Index zero in an empty, height-zero radix root is stored directly.
++     * Verify under the mapping lock; no preloaded node can be needed.
++     * Keep the normal path for every other insertion, with the original
++     * allocation/reclaim guarantees. Balance the same preemption count
++     * that radix_tree_maybe_preload() would have acquired. */
++    if (!offset) {
++        preempt_disable();
++        spin_lock_irq(&mapping->tree_lock);
++        if (!mapping->page_tree.height &&
++            !rcu_access_pointer(mapping->page_tree.rnode)) {
++            page_cache_get(page);
++            page->mapping = mapping;
++            page->index = offset;
++            goto pico_direct_root;
++        }
++        spin_unlock_irq(&mapping->tree_lock);
++        preempt_enable();
++    }
++#endif
+ 	error = radix_tree_maybe_preload(gfp_mask & GFP_RECLAIM_MASK);
+ 	if (error) {
+ 		if (!huge)
+@@ -643,6 +663,9 @@
+ 	page->index = offset;
+ 
+ 	spin_lock_irq(&mapping->tree_lock);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++pico_direct_root:
++#endif
+ 	error = page_cache_tree_insert(mapping, page, shadowp);
+ 	radix_tree_preload_end();
+ 	if (unlikely(error))
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -174,6 +174,9 @@
+ 	int migratetype;
+ 	enum zone_type high_zoneidx;
+ 	bool spread_dirty_pages;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++ unsigned long rp2040_page_caller;
++#endif
+ };
+ 
+ /*
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -238,7 +238,15 @@
+ #endif
+ };
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* A 128 KiB emergency reserve is larger than this board's usable zone.
++ * Retain one genuine 4 KiB page for the allocator's emergency reserve.
++ */
++#define PICO_MIN_FREE_KBYTES 4
++int min_free_kbytes = PICO_MIN_FREE_KBYTES;
++#else
+ int min_free_kbytes = 1024;
++#endif
+ int user_min_free_kbytes = -1;
+ 
+ static unsigned long __meminitdata nr_kernel_pages;
+@@ -2812,6 +2820,16 @@
+ 			goto out;
+ 	}
+ 	/* Exhausted what can be done so it's blamo time */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    {
++        struct rp2040_alloc_diag *d = &current_thread_info()->rp2040_alloc;
++        extern void rp2040_slob_dump(void);
++        pr_emerg("RP2040 OOM request page_pc=0x%08lx slab_pc=0x%08lx bytes=%lu cache=%s order=%u\n",
++                 ac->rp2040_page_caller, d->caller, d->bytes,
++                 d->name ? d->name : "direct", order);
++        rp2040_slob_dump();
++    }
++#endif
+ 	if (out_of_memory(&oc) || WARN_ON_ONCE(gfp_mask & __GFP_NOFAIL))
+ 		*did_some_progress = 1;
+ out:
+@@ -3251,6 +3269,9 @@
+ 		.high_zoneidx = gfp_zone(gfp_mask),
+ 		.nodemask = nodemask,
+ 		.migratetype = gfpflags_to_migratetype(gfp_mask),
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++        .rp2040_page_caller = _RET_IP_,
++#endif
+ 	};
+ 
+ 	gfp_mask &= gfp_allowed_mask;
+@@ -6272,11 +6293,22 @@
+ 
+ 	lowmem_kbytes = nr_free_buffer_pages() * (PAGE_SIZE >> 10);
+ 	new_min_free_kbytes = int_sqrt(lowmem_kbytes * 16);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* The normal formula has a 128 KiB floor. On 264 KiB SRAM it
++	 * would put the whole normal zone below its own watermark.
++	 */
++	new_min_free_kbytes = PICO_MIN_FREE_KBYTES;
++#endif
+ 
+ 	if (new_min_free_kbytes > user_min_free_kbytes) {
+ 		min_free_kbytes = new_min_free_kbytes;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++		if (min_free_kbytes < PICO_MIN_FREE_KBYTES)
++			min_free_kbytes = PICO_MIN_FREE_KBYTES;
++#else
+ 		if (min_free_kbytes < 128)
+ 			min_free_kbytes = 128;
++#endif
+ 		if (min_free_kbytes > 65536)
+ 			min_free_kbytes = 65536;
+ 	} else {
+@@ -6440,6 +6472,15 @@
+ 	void *table = NULL;
+ 
+ 	/* allow the kernel cmdline to have a say */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* Tiny, permanently allocated VFS hashes: 32 buckets are plenty
++	 * for a microcontroller's handful of dentries, inodes and mounts.
++	 * Keep explicit user sizes and caller-specific limits intact.
++	 */
++	if (!numentries && !low_limit && !high_limit &&
++	    !(flags & HASH_SMALL))
++		numentries = 32;
++#endif
+ 	if (!numentries) {
+ 		/* round applicable memory size up to nearest megabyte */
+ 		numentries = nr_kernel_pages;
+@@ -6485,6 +6526,13 @@
+ 		size = bucketsize << log2qty;
+ 		if (flags & HASH_EARLY)
+ 			table = memblock_virt_alloc_nopanic(size, 0);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++		/* Sub-page, boot-lifetime hash tables share real slab pages;
++		 * alloc_pages_exact() would reserve an entire page each.
++		 */
++		else if (size < PAGE_SIZE)
++			table = kzalloc(size, GFP_ATOMIC);
++#endif
+ 		else if (hashdist)
+ 			table = __vmalloc(size, GFP_ATOMIC, PAGE_KERNEL);
+ 		else {
+--- a/mm/percpu.c
++++ b/mm/percpu.c
+@@ -79,8 +79,17 @@
+ #define PCPU_DFL_MAP_ALLOC		16	/* start a map with 16 ents */
+ #define PCPU_ATOMIC_MAP_MARGIN_LOW	32
+ #define PCPU_ATOMIC_MAP_MARGIN_HIGH	64
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Exact RP2040 measurements: ~2 KiB live dynamic per-CPU data, but
++ * default balance targets allocated two unused 8 KiB chunks. Keep one
++ * genuine populated empty page for atomic allocation and preserve
++ * normal dynamic chunk growth/balance on demand. */
++#define PCPU_EMPTY_POP_PAGES_LOW	1
++#define PCPU_EMPTY_POP_PAGES_HIGH	1
++#else
+ #define PCPU_EMPTY_POP_PAGES_LOW	2
+ #define PCPU_EMPTY_POP_PAGES_HIGH	4
++#endif
+ 
+ #ifdef CONFIG_SMP
+ /* default addr <-> pcpu_ptr mapping, override in asm/percpu.h if necessary */
+--- a/mm/slob.c
++++ b/mm/slob.c
+@@ -98,8 +98,10 @@
+ #define SLOB_BREAK1 256
+ #define SLOB_BREAK2 1024
+ static LIST_HEAD(free_slob_small);
++#ifndef CONFIG_RP2040_NATIVE_EXPERIMENTAL
+ static LIST_HEAD(free_slob_medium);
+ static LIST_HEAD(free_slob_large);
++#endif
+ 
+ /*
+  * slob_page_free: true for pages on free_slob_pages list.
+@@ -273,12 +275,17 @@
+ 	slob_t *b = NULL;
+ 	unsigned long flags;
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* Shared partial-page pool avoids stranding tiny-bank free blocks. */
++	slob_list = &free_slob_small;
++#else
+ 	if (size < SLOB_BREAK1)
+ 		slob_list = &free_slob_small;
+ 	else if (size < SLOB_BREAK2)
+ 		slob_list = &free_slob_medium;
+ 	else
+ 		slob_list = &free_slob_large;
++#endif
+ 
+ 	spin_lock_irqsave(&slob_lock, flags);
+ 	/* Iterate through each partially free page, try to find room */
+@@ -372,12 +379,17 @@
+ 		set_slob(b, units,
+ 			(void *)((unsigned long)(b +
+ 					SLOB_UNITS(PAGE_SIZE)) & PAGE_MASK));
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++		/* Shared partial-page pool avoids stranding tiny-bank free blocks. */
++		slob_list = &free_slob_small;
++#else
+ 		if (size < SLOB_BREAK1)
+ 			slob_list = &free_slob_small;
+ 		else if (size < SLOB_BREAK2)
+ 			slob_list = &free_slob_medium;
+ 		else
+ 			slob_list = &free_slob_large;
++#endif
+ 		set_slob_page_free(sp, slob_list);
+ 		goto out;
+ 	}
+@@ -423,6 +435,42 @@
+  * End of slob allocator proper. Begin kmem_cache_alloc and kmalloc frontend.
+  */
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++void rp2040_slob_dump(void)
++{
++    struct page *sp;
++    unsigned long flags, partial = 0, freebytes = 0;
++    spin_lock_irqsave(&slob_lock, flags);
++    list_for_each_entry(sp, &free_slob_small, lru) {
++        partial++;
++        freebytes += sp->units * SLOB_UNIT;
++    }
++    spin_unlock_irqrestore(&slob_lock, flags);
++    pr_emerg("RP2040 SLOB partial=%lu freebytes=%lu\n", partial, freebytes);
++}
++#endif
++static __always_inline void *
++slob_diag_alloc(size_t storage, gfp_t flags, int align, int node, int order,
++                unsigned long request, unsigned long caller, const char *name)
++{
++    void *ret;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    struct thread_info *ti = current_thread_info();
++    struct rp2040_alloc_diag saved = ti->rp2040_alloc;
++    ti->rp2040_alloc.caller = caller;
++    ti->rp2040_alloc.bytes = request;
++    ti->rp2040_alloc.name = name;
++#endif
++    if (order < 0)
++        ret = slob_alloc(storage, flags, align, node);
++    else
++        ret = slob_new_pages(flags, order, node);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++    ti->rp2040_alloc = saved;
++#endif
++    return ret;
++}
++
+ static __always_inline void *
+ __do_kmalloc_node(size_t size, gfp_t gfp, int node, unsigned long caller)
+ {
+@@ -438,7 +486,7 @@
+ 		if (!size)
+ 			return ZERO_SIZE_PTR;
+ 
+-		m = slob_alloc(size + align, gfp, align, node);
++		m = slob_diag_alloc(size + align, gfp, align, node, -1, size, caller, "kmalloc");
+ 
+ 		if (!m)
+ 			return NULL;
+@@ -452,7 +500,7 @@
+ 
+ 		if (likely(order))
+ 			gfp |= __GFP_COMP;
+-		ret = slob_new_pages(gfp, order, node);
++		ret = slob_diag_alloc(size, gfp, align, node, order, size, caller, "kmalloc");
+ 
+ 		trace_kmalloc_node(caller, ret,
+ 				   size, PAGE_SIZE << order, gfp, node);
+@@ -532,7 +580,7 @@
+ 	return 0;
+ }
+ 
+-static void *slob_alloc_node(struct kmem_cache *c, gfp_t flags, int node)
++static void *slob_alloc_node(struct kmem_cache *c, gfp_t flags, int node, unsigned long caller)
+ {
+ 	void *b;
+ 
+@@ -541,12 +589,12 @@
+ 	lockdep_trace_alloc(flags);
+ 
+ 	if (c->size < PAGE_SIZE) {
+-		b = slob_alloc(c->size, flags, c->align, node);
++		b = slob_diag_alloc(c->size, flags, c->align, node, -1, c->size, caller, c->name);
+ 		trace_kmem_cache_alloc_node(_RET_IP_, b, c->object_size,
+ 					    SLOB_UNITS(c->size) * SLOB_UNIT,
+ 					    flags, node);
+ 	} else {
+-		b = slob_new_pages(flags, get_order(c->size), node);
++		b = slob_diag_alloc(c->size, flags, c->align, node, get_order(c->size), c->size, caller, c->name);
+ 		trace_kmem_cache_alloc_node(_RET_IP_, b, c->object_size,
+ 					    PAGE_SIZE << get_order(c->size),
+ 					    flags, node);
+@@ -561,7 +609,7 @@
+ 
+ void *kmem_cache_alloc(struct kmem_cache *cachep, gfp_t flags)
+ {
+-	return slob_alloc_node(cachep, flags, NUMA_NO_NODE);
++	return slob_alloc_node(cachep, flags, NUMA_NO_NODE, _RET_IP_);
+ }
+ EXPORT_SYMBOL(kmem_cache_alloc);
+ 
+@@ -574,7 +622,7 @@
+ 
+ void *kmem_cache_alloc_node(struct kmem_cache *cachep, gfp_t gfp, int node)
+ {
+-	return slob_alloc_node(cachep, gfp, node);
++	return slob_alloc_node(cachep, gfp, node, _RET_IP_);
+ }
+ EXPORT_SYMBOL(kmem_cache_alloc_node);
+ #endif
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -2754,6 +2754,13 @@
+ 	struct zone *zone;
+ 	pg_data_t *pgdat = NULL;
+ 
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_BLOCK) && !defined(CONFIG_SWAP) && !defined(CONFIG_MEMORY_HOTPLUG) && !defined(CONFIG_MTD) && !defined(CONFIG_NET)
++    /* No background reclaim thread in this fixed RAMFS/XIP-only profile.
++     * Never wait on a daemon that is deliberately absent. Proceed to
++     * the ordinary synchronous direct reclaim path (not fake success). */
++    return false;
++#endif
++
+ 	/*
+ 	 * Kernel threads should not be throttled as they may be indirectly
+ 	 * responsible for cleaning pages necessary for reclaim to make forward
+@@ -3647,6 +3654,13 @@
+ 	int nid;
+ 
+ 	swap_setup();
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_BLOCK) && !defined(CONFIG_SWAP) && !defined(CONFIG_MEMORY_HOTPLUG) && !defined(CONFIG_MTD) && !defined(CONFIG_NET)
++    /* There is no disk, swap, MTD or network-backed filesystem to
++     * flush on RP2040. Keep normal LRU/direct reclaim and OOM handling;
++     * avoid an idle background kswapd task and its measured stacks. */
++    pr_info("RP2040: synchronous reclaim (no background kswapd)\n");
++    return 0;
++#endif
+ 	for_each_node_state(nid, N_MEMORY)
+  		kswapd_run(nid);
+ 	hotcpu_notifier(cpu_callback, 0);

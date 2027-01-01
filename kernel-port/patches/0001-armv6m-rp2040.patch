@@ -1,0 +1,2041 @@
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -341,7 +341,7 @@
+ 	select ARM_NVIC
+ 	select AUTO_ZRELADDR
+ 	select CLKSRC_OF
+-	select COMMON_CLK
++	select COMMON_CLK if !ARCH_RP2040
+ 	select CPU_V7M
+ 	select GENERIC_CLOCKEVENTS
+ 	select NO_IOPORT_MAP
+@@ -944,6 +944,20 @@
+ source "arch/arm/mach-zynq/Kconfig"
+ 
+ # ARMv7-M architecture
++config RP2040_NATIVE_EXPERIMENTAL
++	bool
++	depends on !MMU && !SMP
++
++config ARCH_RP2040
++	bool "RP2040 Cortex-M0+ (experimental native ARMv6-M port)"
++	depends on ARM_SINGLE_ARMV7M && !MMU && !SMP
++	select RP2040_NATIVE_EXPERIMENTAL
++	select ARMV7M_SYSTICK
++	help
++	  Incomplete ARMv6-M native port for RP2040. Reuses the existing
++	  M-profile NOMMU exception and device-tree scaffolding, but emits
++	  Thumb-1 code only. Do not use on hardware before full validation.
++
+ config ARCH_EFM32
+ 	bool "Energy Micro efm32"
+ 	depends on ARM_SINGLE_ARMV7M
+@@ -1566,7 +1580,7 @@
+ 	default y if CPU_THUMBONLY
+ 	select AEABI
+ 	select ARM_ASM_UNIFIED
+-	select ARM_UNWIND
++	select ARM_UNWIND if !RP2040_NATIVE_EXPERIMENTAL
+ 	help
+ 	  By enabling this option, the kernel will be compiled in
+ 	  Thumb-2 mode. A compiler/assembler that understand the unified
+@@ -1740,6 +1754,7 @@
+ 
+ config FORCE_MAX_ZONEORDER
+ 	int "Maximum zone order"
++	default "7" if RP2040_NATIVE_EXPERIMENTAL
+ 	default "12" if SOC_AM33XX
+ 	default "9" if SA1111 || ARCH_EFM32
+ 	default "11"
+--- a/arch/arm/Makefile
++++ b/arch/arm/Makefile
+@@ -79,6 +79,11 @@
+ arch-$(CONFIG_CPU_32v4)		=-D__LINUX_ARM_ARCH__=4 -march=armv4
+ arch-$(CONFIG_CPU_32v3)		=-D__LINUX_ARM_ARCH__=3 -march=armv3
+ 
++# Explicit real ARMv6-M target; CPU_32v7M remains scaffold only.
++ifeq ($(CONFIG_RP2040_NATIVE_EXPERIMENTAL),y)
++arch-y := -D__LINUX_ARM_ARCH__=6 -march=armv6-m
++endif
++
+ # Evaluate arch cc-option calls now
+ arch-y := $(arch-y)
+ 
+@@ -111,6 +116,10 @@
+ CFLAGS_ABI	:=$(call cc-option,-mapcs-32,-mabi=apcs-gnu) $(call cc-option,-mno-thumb-interwork,)
+ endif
+ 
++ifeq ($(CONFIG_RP2040_NATIVE_EXPERIMENTAL),y)
++CFLAGS_ABI := -mabi=aapcs-linux -mno-thumb-interwork
++endif
++
+ ifeq ($(CONFIG_ARM_UNWIND),y)
+ CFLAGS_ABI	+=-funwind-tables
+ endif
+@@ -118,6 +127,9 @@
+ ifeq ($(CONFIG_THUMB2_KERNEL),y)
+ AFLAGS_AUTOIT	:=$(call as-option,-Wa$(comma)-mimplicit-it=always,-Wa$(comma)-mauto-it)
+ AFLAGS_NOWARN	:=$(call as-option,-Wa$(comma)-mno-warn-deprecated,-Wa$(comma)-W)
++ifeq ($(CONFIG_RP2040_NATIVE_EXPERIMENTAL),y)
++AFLAGS_AUTOIT :=
++endif
+ CFLAGS_ISA	:=-mthumb $(AFLAGS_AUTOIT) $(AFLAGS_NOWARN)
+ AFLAGS_ISA	:=$(CFLAGS_ISA) -Wa$(comma)-mthumb
+ # Work around buggy relocation from gas if requested:
+@@ -210,6 +222,7 @@
+ machine-$(CONFIG_ARCH_SOCFPGA)		+= socfpga
+ machine-$(CONFIG_ARCH_STI)		+= sti
+ machine-$(CONFIG_ARCH_STM32)		+= stm32
++machine-$(CONFIG_ARCH_RP2040)		+= rp2040
+ machine-$(CONFIG_ARCH_SUNXI)		+= sunxi
+ machine-$(CONFIG_ARCH_TEGRA)		+= tegra
+ machine-$(CONFIG_ARCH_U300)		+= u300
+@@ -292,6 +305,11 @@
+ drivers-$(CONFIG_OPROFILE)      += arch/arm/oprofile/
+ 
+ libs-y				:= arch/arm/lib/ $(libs-y)
++# Strict ARMv6-M GCC jump-table helper runtime; linker pulls only unresolved
++# compiler helper members from the verified Thumb1/no-FP multilib archive.
++ifeq ($(CONFIG_RP2040_NATIVE_EXPERIMENTAL),y)
++libs-y += $(shell $(CC) -march=armv6-m -mthumb -mfloat-abi=soft -print-libgcc-file-name)
++endif
+ 
+ # Default target when executing plain make
+ ifeq ($(CONFIG_XIP_KERNEL),y)
+--- a/arch/arm/include/asm/atomic.h
++++ b/arch/arm/include/asm/atomic.h
+@@ -30,7 +30,7 @@
+ #define atomic_read(v)	READ_ONCE((v)->counter)
+ #define atomic_set(v,i)	WRITE_ONCE(((v)->counter), (i))
+ 
+-#if __LINUX_ARM_ARCH__ >= 6
++#if __LINUX_ARM_ARCH__ >= 6 && !defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ 
+ /*
+  * ARMv6 UP and SMP safe atomic ops.  We use load exclusive and
+--- a/arch/arm/include/asm/barrier.h
++++ b/arch/arm/include/asm/barrier.h
+@@ -5,7 +5,7 @@
+ 
+ #define nop() __asm__ __volatile__("mov\tr0,r0\t@ nop\n\t");
+ 
+-#if __LINUX_ARM_ARCH__ >= 7 ||		\
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) || __LINUX_ARM_ARCH__ >= 7 ||		\
+ 	(__LINUX_ARM_ARCH__ == 6 && defined(CONFIG_CPU_32v6K))
+ #define sev()	__asm__ __volatile__ ("sev" : : : "memory")
+ #define wfe()	__asm__ __volatile__ ("wfe" : : : "memory")
+@@ -14,7 +14,12 @@
+ #define wfe()	do { } while (0)
+ #endif
+ 
+-#if __LINUX_ARM_ARCH__ >= 7
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define isb(option) __asm__ __volatile__("isb sy" : : : "memory")
++#define dsb(option) __asm__ __volatile__("dsb sy" : : : "memory")
++#define dmb(option) __asm__ __volatile__("dmb sy" : : : "memory")
++#define csdb() isb(sy)
++#elif __LINUX_ARM_ARCH__ >= 7
+ #define isb(option) __asm__ __volatile__ ("isb " #option : : : "memory")
+ #define dsb(option) __asm__ __volatile__ ("dsb " #option : : : "memory")
+ #define dmb(option) __asm__ __volatile__ ("dmb " #option : : : "memory")
+--- a/arch/arm/include/asm/bitops.h
++++ b/arch/arm/include/asm/bitops.h
+@@ -172,7 +172,9 @@
+ extern int _find_first_bit_be(const unsigned long *p, unsigned size);
+ extern int _find_next_bit_be(const unsigned long *p, int size, int offset);
+ 
+-#ifndef CONFIG_SMP
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define ATOMIC_BITOP(name,nr,p) ____atomic_##name(nr,p)
++#elif !defined(CONFIG_SMP)
+ /*
+  * The __* form of bitops are non-atomic and may be reordered.
+  */
+@@ -192,7 +194,9 @@
+ #define test_and_clear_bit(nr,p)	ATOMIC_BITOP(test_and_clear_bit,nr,p)
+ #define test_and_change_bit(nr,p)	ATOMIC_BITOP(test_and_change_bit,nr,p)
+ 
+-#ifndef __ARMEB__
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#include <asm-generic/bitops/find.h>
++#elif !defined(__ARMEB__)
+ /*
+  * These are the little endian, atomic definitions.
+  */
+@@ -212,7 +216,7 @@
+ 
+ #endif
+ 
+-#if __LINUX_ARM_ARCH__ < 5
++#if __LINUX_ARM_ARCH__ < 5 || defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ 
+ #include <asm-generic/bitops/ffz.h>
+ #include <asm-generic/bitops/__fls.h>
+--- a/arch/arm/include/asm/cmpxchg.h
++++ b/arch/arm/include/asm/cmpxchg.h
+@@ -23,6 +23,10 @@
+  */
+ #define swp_is_buggy
+ #endif
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* ARMv6-M has neither SWP nor the exclusive monitor. UP only. */
++#define swp_is_buggy
++#endif
+ 
+ static inline unsigned long __xchg(unsigned long x, volatile void *ptr, int size)
+ {
+@@ -31,14 +35,14 @@
+ #ifdef swp_is_buggy
+ 	unsigned long flags;
+ #endif
+-#if __LINUX_ARM_ARCH__ >= 6
++#if __LINUX_ARM_ARCH__ >= 6 && !defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ 	unsigned int tmp;
+ #endif
+ 
+ 	prefetchw((const void *)ptr);
+ 
+ 	switch (size) {
+-#if __LINUX_ARM_ARCH__ >= 6
++#if __LINUX_ARM_ARCH__ >= 6 && !defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ #ifndef CONFIG_CPU_V6 /* MIN ARCH >= V6K */
+ 	case 1:
+ 		asm volatile("@	__xchg1\n"
+@@ -82,6 +86,13 @@
+ 		raw_local_irq_restore(flags);
+ 		break;
+ 
++	case 2:
++		raw_local_irq_save(flags);
++		ret = *(volatile unsigned short *)ptr;
++		*(volatile unsigned short *)ptr = x;
++		raw_local_irq_restore(flags);
++		break;
++
+ 	case 4:
+ 		raw_local_irq_save(flags);
+ 		ret = *(volatile unsigned long *)ptr;
+@@ -120,7 +131,7 @@
+ 
+ #include <asm-generic/cmpxchg-local.h>
+ 
+-#if __LINUX_ARM_ARCH__ < 6
++#if __LINUX_ARM_ARCH__ < 6 || defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ /* min ARCH < ARMv6 */
+ 
+ #ifdef CONFIG_SMP
+--- a/arch/arm/include/asm/div64.h
++++ b/arch/arm/include/asm/div64.h
+@@ -1,6 +1,10 @@
+ #ifndef __ASM_ARM_DIV64
+ #define __ASM_ARM_DIV64
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#include <asm-generic/div64.h>
++#else
++
+ #include <linux/types.h>
+ #include <asm/compiler.h>
+ 
+@@ -224,4 +228,6 @@
+ 
+ #endif
+ 
++#endif /* CONFIG_RP2040_NATIVE_EXPERIMENTAL */
++
+ #endif
+--- a/arch/arm/include/asm/irqflags.h
++++ b/arch/arm/include/asm/irqflags.h
+@@ -52,8 +52,14 @@
+ 		: "memory", "cc");
+ }
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* No FIQ/FAULTMASK exists on ARMv6-M. */
++#define local_fiq_enable() do { } while (0)
++#define local_fiq_disable() do { } while (0)
++#else
+ #define local_fiq_enable()  __asm__("cpsie f	@ __stf" : : : "memory", "cc")
+ #define local_fiq_disable() __asm__("cpsid f	@ __clf" : : : "memory", "cc")
++#endif
+ 
+ #ifndef CONFIG_CPU_V7M
+ #define local_abt_enable()  __asm__("cpsie a	@ __sta" : : : "memory", "cc")
+--- a/arch/arm/include/asm/processor.h
++++ b/arch/arm/include/asm/processor.h
+@@ -108,7 +108,7 @@
+ /*
+  * Prefetching support - only ARMv5.
+  */
+-#if __LINUX_ARM_ARCH__ >= 5
++#if __LINUX_ARM_ARCH__ >= 5 && !defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
+ 
+ #define ARCH_HAS_PREFETCH
+ static inline void prefetch(const void *ptr)
+--- a/arch/arm/include/asm/ptrace.h
++++ b/arch/arm/include/asm/ptrace.h
+@@ -17,8 +17,15 @@
+ 	unsigned long uregs[18];
+ };
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* M-profile xPSR IPSR has 9 bits, not a classic ARM mode nibble.
++ * IRQ16 and higher must never be mistaken for Thread mode. */
++#define user_mode(regs) \
++	(((regs)->ARM_cpsr & 0x1ff) == 0)
++#else
+ #define user_mode(regs)	\
+ 	(((regs)->ARM_cpsr & 0xf) == 0)
++#endif
+ 
+ #ifdef CONFIG_ARM_THUMB
+ #define thumb_mode(regs) \
+--- a/arch/arm/include/asm/string.h
++++ b/arch/arm/include/asm/string.h
+@@ -1,6 +1,8 @@
+ #ifndef __ASM_ARM_STRING_H
+ #define __ASM_ARM_STRING_H
+ 
++#ifndef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++
+ /*
+  * We don't do inline string functions, since the
+  * optimised inline asm versions are not small.
+@@ -38,4 +40,9 @@
+ 		(__p);							\
+ 	})
+ 
++#else
++/* Upstream generic lib/string.c supplies memcpy/memmove/memset, etc. */
++extern void __memzero(void *ptr, __kernel_size_t n);
++#endif /* CONFIG_RP2040_NATIVE_EXPERIMENTAL */
++
+ #endif
+--- a/arch/arm/include/asm/system_info.h
++++ b/arch/arm/include/asm/system_info.h
+@@ -12,6 +12,7 @@
+ #define CPU_ARCH_ARMv6		8
+ #define CPU_ARCH_ARMv7		9
+ #define CPU_ARCH_ARMv7M		10
++#define CPU_ARCH_ARMv6M		11
+ 
+ #ifndef __ASSEMBLY__
+ 
+--- a/arch/arm/include/asm/thread_info.h
++++ b/arch/arm/include/asm/thread_info.h
+@@ -16,7 +16,13 @@
+ #include <asm/fpstate.h>
+ #include <asm/page.h>
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Stock RP2040 has only 64 primary SRAM pages. Keep one page per
++ * kernel thread; schedule-time stack-end checking catches corruption. */
++#define THREAD_SIZE_ORDER	0
++#else
+ #define THREAD_SIZE_ORDER	1
++#endif
+ #define THREAD_SIZE		(PAGE_SIZE << THREAD_SIZE_ORDER)
+ #define THREAD_START_SP		(THREAD_SIZE - 8)
+ 
+@@ -46,6 +52,13 @@
+  * low level task data that entry.S needs immediate access to.
+  * __switch_to() assumes cpu_context follows immediately after cpu_domain.
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++/* Per-thread request trace survives scheduling and nested IRQs. */
++struct rp2040_alloc_diag {
++ unsigned long caller, bytes;
++ const char *name;
++};
++#endif
+ struct thread_info {
+ 	unsigned long		flags;		/* low level flags */
+ 	int			preempt_count;	/* 0 => preemptable, <0 => bug */
+@@ -62,6 +75,9 @@
+ #endif
+ 	union fp_state		fpstate __attribute__((aligned(8)));
+ 	union vfp_state		vfpstate;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++ struct rp2040_alloc_diag rp2040_alloc;
++#endif
+ #ifdef CONFIG_ARM_THUMBEE
+ 	unsigned long		thumbee_state;	/* ThumbEE Handler Base register */
+ #endif
+--- a/arch/arm/include/asm/uaccess.h
++++ b/arch/arm/include/asm/uaccess.h
+@@ -366,6 +366,17 @@
+ 	(x) = (__typeof__(*(ptr)))__gu_val;				\
+ } while (0)
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define __get_user_asm(x, addr, err, instr)				\
++	__asm__ __volatile__(						\
++	"1: " #instr " %1, [%2]\n"					\
++	"b 2f\n"								\
++	"3: mov %0, %3\n"						\
++	"movs %1, #0\n"							\
++	"2:\n"								\
++	".pushsection __ex_table,\"a\"\n.align 3\n.long 1b,3b\n.popsection" \
++	: "+l" (err), "=&l" (x) : "l" (addr), "l" (-EFAULT) : "cc", "memory")
++#else
+ #define __get_user_asm(x, addr, err, instr)			\
+ 	__asm__ __volatile__(					\
+ 	"1:	" TUSER(instr) " %1, [%2], #0\n"		\
+@@ -384,6 +395,8 @@
+ 	: "r" (addr), "i" (-EFAULT)				\
+ 	: "cc")
+ 
++#endif
++
+ #define __get_user_asm_byte(x, addr, err)			\
+ 	__get_user_asm(x, addr, err, ldrb)
+ 
+@@ -469,6 +482,16 @@
+ #define __put_user_nocheck_4 __put_user_asm_word
+ #define __put_user_nocheck_8 __put_user_asm_dword
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define __put_user_asm(x, __pu_addr, err, instr)				\
++	__asm__ __volatile__(						\
++	"1: " #instr " %1, [%2]\n"					\
++	"b 2f\n"								\
++	"3: mov %0, %3\n"						\
++	"2:\n"								\
++	".pushsection __ex_table,\"a\"\n.align 3\n.long 1b,3b\n.popsection" \
++	: "+l" (err) : "l" (x), "l" (__pu_addr), "l" (-EFAULT) : "cc", "memory")
++#else
+ #define __put_user_asm(x, __pu_addr, err, instr)		\
+ 	__asm__ __volatile__(					\
+ 	"1:	" TUSER(instr) " %1, [%2], #0\n"		\
+@@ -486,6 +509,8 @@
+ 	: "r" (x), "r" (__pu_addr), "i" (-EFAULT)		\
+ 	: "cc")
+ 
++#endif
++
+ #define __put_user_asm_byte(x, __pu_addr, err)			\
+ 	__put_user_asm(x, __pu_addr, err, strb)
+ 
+@@ -525,6 +550,17 @@
+ #define	__reg_oper1	"%R2"
+ #endif
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#define __put_user_asm_dword(x, __pu_addr, err)				\
++do {									\
++	unsigned long long __v6m_dword = (unsigned long long)(x);	\
++	unsigned long __v6m_addr = (__pu_addr);				\
++	__put_user_asm_word((unsigned long)__v6m_dword, __v6m_addr, err); \
++	if (!(err))							\
++		__put_user_asm_word((unsigned long)(__v6m_dword >> 32),	\
++				    __v6m_addr + 4, err);			\
++} while (0)
++#else
+ #define __put_user_asm_dword(x, __pu_addr, err)			\
+ 	__asm__ __volatile__(					\
+  ARM(	"1:	" TUSER(str) "	" __reg_oper1 ", [%1], #4\n"	) \
+@@ -546,6 +582,8 @@
+ 	: "r" (x), "i" (-EFAULT)				\
+ 	: "cc")
+ 
++#endif
++
+ #endif /* !CONFIG_CPU_SPECTRE */
+ 
+ #ifdef CONFIG_MMU
+--- a/arch/arm/include/asm/unified.h
++++ b/arch/arm/include/asm/unified.h
+@@ -43,11 +43,19 @@
+ 
+ #define ARM(x...)
+ #define THUMB(x...)	x
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++#ifdef __ASSEMBLY__
++#define W(instr) instr
++#else
++#define WASM(instr) #instr
++#endif
++#else
+ #ifdef __ASSEMBLY__
+ #define W(instr)	instr.w
+ #else
+ #define WASM(instr)	#instr ".w"
+ #endif
++#endif
+ 
+ #else	/* !CONFIG_THUMB2_KERNEL */
+ 
+--- a/arch/arm/kernel/entry-common.S
++++ b/arch/arm/kernel/entry-common.S
+@@ -22,6 +22,10 @@
+ 
+ #include "entry-header.S"
+ 
++#if defined(CONFIG_CPU_V7M) && (defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_6SM__))
++#include "entry-v6m-common.S"
++#else
++
+ 
+ 	.align	5
+ #if !(IS_ENABLED(CONFIG_TRACE_IRQFLAGS) || IS_ENABLED(CONFIG_CONTEXT_TRACKING))
+@@ -413,3 +417,5 @@
+ 
+ #endif
+ 
++
++#endif /* ARMv6-M / original ARMv7-M and ARM */
+--- a/arch/arm/kernel/entry-header.S
++++ b/arch/arm/kernel/entry-header.S
+@@ -54,6 +54,9 @@
+ 	.endm
+ 
+ #ifdef CONFIG_CPU_V7M
++#if (defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_6SM__))
++#include "entry-v6m-macros.S"
++#else
+ /*
+  * ARMv7-M exception entry/exit macros.
+  *
+@@ -165,6 +168,7 @@
+ 	cpsie	i
+ 	bx	lr
+ 	.endm
++#endif /* ARMv6 versus ARMv7 */
+ #endif	/* CONFIG_CPU_V7M */
+ 
+ 	@
+--- /dev/null
++++ b/arch/arm/kernel/entry-v6m-common.S
+@@ -0,0 +1,200 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* EABI-only Thumb-1 entry. The upstream syscall table/calls.S and
++ * generic Linux syscall, scheduler and signal functions stay unchanged.
++ */
++#if !defined(CONFIG_AEABI) || defined(CONFIG_OABI_COMPAT) || \
++    defined(CONFIG_TRACE_IRQFLAGS) || defined(CONFIG_CONTEXT_TRACKING) || \
++    defined(CONFIG_ALIGNMENT_TRAP) || defined(CONFIG_NEED_RET_TO_USER)
++#error "ARMv6-M prototype requires plain EABI and NOMMU, no old ABI or optional tracing hooks"
++#endif
++
++	.equ NR_syscalls,0
++#define CALL(x) .equ NR_syscalls,NR_syscalls+1
++#include "calls.S"
++#undef CALL
++.ifne NR_syscalls - __NR_syscalls
++.error "__NR_syscalls is not equal to the size of the syscall table"
++.endif
++
++	.text
++	.thumb
++	.p2align 2
++	.thumb_func
++ENTRY(vector_swi)
++	v7m_exception_entry
++	v6m_thread_info r1
++	mov	tsk, r1
++	movs	r0, #1
++	mov	why, r0
++	enable_irq_notrace
++
++.Lsys_start:
++	add	r0, sp, #S_R4
++	ldmia	r0!, {r4-r5}
++	push	{r4-r5}		@ fifth/sixth EABI arguments
++	mov	r0, tsk
++	ldr	r1, [r0, #TI_FLAGS]
++	ldr	r2, =_TIF_SYSCALL_WORK
++	tst	r1, r2
++	beq	.Ldispatch
++	mov	r0, sp
++	adds	r0, #S_OFF
++	bl	syscall_trace_enter
++	mov	r7, r0
++	adds	r0, #1
++	beq	.Ltrace_skipped
++	/* Tracer may replace arguments 5 and 6 in struct pt_regs. */
++	add	r0, sp, #S_OFF + S_R4
++	ldmia	r0!, {r4-r5}
++	str	r4, [sp]
++	str	r5, [sp, #4]
++
++.Ldispatch:
++	ldr	r3, =NR_syscalls
++	cmp	r7, r3
++	bhs	.Lout_of_syscalls
++	ldr	r3, =sys_call_table
++	lsls	r2, r7, #2
++	ldr	r3, [r3, r2]
++	mov	r12, r3
++	add	r3, sp, #S_OFF
++	ldmia	r3, {r0-r3}
++	blx	r12
++	b	.Lsys_done
++.Lout_of_syscalls:
++	ldr	r2, =__ARM_NR_BASE - __NR_SYSCALL_BASE
++	cmp	r7, r2
++	blo	.Lunknown_syscall
++	mov	r0, r7
++	add	r1, sp, #S_OFF
++	bl	arm_syscall
++	b	.Lsys_done
++.Lunknown_syscall:
++	bl	sys_ni_syscall
++.Lsys_done:
++	add	sp, #S_OFF
++	str	r0, [sp, #S_R0]
++	disable_irq_notrace
++	mov	r0, tsk
++	ldr	r1, [r0, #TI_FLAGS]
++	ldr	r2, =_TIF_SYSCALL_WORK
++	tst	r1, r2
++	beq	.Lret_recheck
++	b	.Lnotify_trace
++.Ltrace_skipped:
++	add	sp, #S_OFF
++.Lnotify_trace:
++	enable_irq_notrace
++	mov	r0, sp
++	bl	syscall_trace_exit
++	b	.Lret_slow
++ENDPROC(vector_swi)
++
++	.thumb_func
++ENTRY(ret_to_user)
++.Lret_slow:
++	disable_irq_notrace
++	.thumb_func
++ENTRY(ret_to_user_from_irq)
++.Lret_recheck:
++	mov	r0, tsk
++	ldr	r1, [r0, #TI_FLAGS]
++	ldr	r2, =_TIF_WORK_MASK
++	tst	r1, r2
++	beq	.Lno_work
++	mov	r0, sp
++	mov	r2, why
++	bl	do_work_pending
++	cmp	r0, #0
++	beq	.Lno_work
++	bgt	.Lsys_start
++	movs	r7, #(__NR_restart_syscall - __NR_SYSCALL_BASE)
++	b	.Lsys_start
++.Lno_work:
++	v7m_exception_slow_exit ret_r0 = 0
++ENDPROC(ret_to_user_from_irq)
++ENDPROC(ret_to_user)
++
++	.thumb_func
++ENTRY(ret_from_fork)
++	bl	schedule_tail
++	cmp	r5, #0
++	beq	1f
++	mov	r0, r4
++	blx	r5
++1:
++	v6m_thread_info r1
++	mov	tsk, r1
++	movs	r0, #0
++	mov	why, r0
++	b	.Lret_slow
++ENDPROC(ret_from_fork)
++
++	.thumb_func
++sys_sigreturn_wrapper:
++	add	r0, sp, #S_OFF
++	movs	r1, #0
++	mov	why, r1
++	ldr	r1, =sys_sigreturn
++	bx	r1
++ENDPROC(sys_sigreturn_wrapper)
++
++	.thumb_func
++sys_rt_sigreturn_wrapper:
++	add	r0, sp, #S_OFF
++	movs	r1, #0
++	mov	why, r1
++	ldr	r1, =sys_rt_sigreturn
++	bx	r1
++ENDPROC(sys_rt_sigreturn_wrapper)
++
++	.thumb_func
++sys_statfs64_wrapper:
++	cmp	r1, #88
++	bne	1f
++	movs	r1, #84
++1:	ldr	r3, =sys_statfs64
++	bx	r3
++ENDPROC(sys_statfs64_wrapper)
++
++	.thumb_func
++sys_fstatfs64_wrapper:
++	cmp	r1, #88
++	bne	1f
++	movs	r1, #84
++1:	ldr	r3, =sys_fstatfs64
++	bx	r3
++ENDPROC(sys_fstatfs64_wrapper)
++
++	.thumb_func
++sys_mmap2:
++#if PAGE_SHIFT > 12
++	ldr	r3, =PGOFF_MASK
++	tst	r5, r3
++	bne	1f
++	lsrs	r5, r5, #PAGE_SHIFT-12
++#endif
++	str	r5, [sp, #4]
++	push	{r0}
++	ldr	r0, =sys_mmap_pgoff
++	mov	r12, r0
++	pop	{r0}
++	bx	r12
++#if PAGE_SHIFT > 12
++1:	movs	r0, #EINVAL
++	negs	r0, r0
++	bx	lr
++#endif
++ENDPROC(sys_mmap2)
++
++	.ltorg
++	.p2align 2
++#define CALL(x) .long x
++#define ABI(native, compat) native
++#define OBSOLETE(syscall) sys_ni_syscall
++	.type	sys_call_table, %object
++ENTRY(sys_call_table)
++#include "calls.S"
++#undef ABI
++#undef OBSOLETE
++#undef CALL
+--- /dev/null
++++ b/arch/arm/kernel/entry-v6m-macros.S
+@@ -0,0 +1,114 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* ARMv6-M basic exception frame <-> Linux 4.4 pt_regs.
++ * Upstream ARMv7-M register and stack contracts retained.
++ * Requires the ARMv6-M 8-byte exception stack alignment convention.
++ */
++
++	.macro v6m_thread_info, low
++	mov	\low, sp
++	lsrs	\low, \low, #THREAD_SIZE_ORDER + PAGE_SHIFT
++	lsls	\low, \low, #THREAD_SIZE_ORDER + PAGE_SHIFT
++	.endm
++
++	.macro v6m_restore_callee
++	/* Thumb-1 STM/LDM only names low registers. */
++	add	r1, sp, #S_R8
++	ldmia	r1!, {r2-r5}
++	mov	r8, r2
++	mov	r9, r3
++	mov	r10, r4
++	mov	r11, r5
++	add	r1, sp, #S_R4
++	ldmia	r1!, {r4-r7}
++	.endm
++
++	.macro v7m_exception_entry
++	cpsid	i
++	/* Core stores EXC_RETURN in the live LR. Do not overwrite it. */
++	mov	r0, lr
++	movs	r1, #EXC_RET_STACK_MASK
++	tst	r0, r1
++	beq	.Lmsp\@
++	mrs	r0, psp
++	b	.Lautostack\@
++.Lmsp\@:
++	mov	r0, sp
++.Lautostack\@:
++	sub	sp, #S_FRAME_SIZE
++	add	r1, sp, #S_R4
++	stmia	r1!, {r4-r7}
++	mov	r2, r8
++	mov	r3, r9
++	mov	r4, r10
++	mov	r5, r11
++	stmia	r1!, {r2-r5}
++
++	/* Reload volatile registers from the exception stack, not tail-chain
++	 * register contents. First four words are r0..r3. */
++	ldmia	r0!, {r2-r5}
++	mov	r1, sp
++	stmia	r1!, {r2-r5}
++	str	r2, [sp, #S_OLD_R0]
++
++	/* Remaining four hardware words are IP, LR, PC, xPSR. */
++	ldmia	r0!, {r2-r5}
++	str	r2, [sp, #S_IP]
++	str	r3, [sp, #S_LR]
++	str	r4, [sp, #S_PC]
++	str	r5, [sp, #S_PSR]
++	lsls	r1, r5, #22		@ xPSR bit 9 -> N
++	bpl	.Lunpad\@
++	adds	r0, #4
++.Lunpad\@:
++	str	r0, [sp, #S_SP]
++	/* Match upstream entry convention: SVC still sees r0-r7. */
++	mov	r0, sp
++	ldmia	r0, {r0-r7}
++	.endm
++
++	.macro v7m_exception_slow_exit ret_r0
++	cpsid	i
++	ldr	r1, [sp, #S_SP]
++	ldr	r2, [sp, #S_PSR]
++	movs	r3, #4
++	tst	r1, r3
++	beq	.Laligned\@
++	subs	r1, #4
++	movs	r3, #1
++	lsls	r3, r3, #9
++	orrs	r2, r3
++	b	.Lnewframe\@
++.Laligned\@:
++	movs	r3, #1
++	lsls	r3, r3, #9
++	bics	r2, r3
++.Lnewframe\@:
++	subs	r1, #32
++	str	r2, [r1, #28]
++	ldr	r2, [sp, #S_PC]
++	movs	r3, #1
++	bics	r2, r3		@ Hardware-stacked PC has bit 0 clear.
++	str	r2, [r1, #24]
++	ldr	r2, [sp, #S_LR]
++	str	r2, [r1, #20]
++	ldr	r2, [sp, #S_IP]
++	str	r2, [r1, #16]
++	ldr	r2, [sp, #S_R3]
++	str	r2, [r1, #12]
++	ldr	r2, [sp, #S_R2]
++	str	r2, [r1, #8]
++	ldr	r2, [sp, #S_R1]
++	str	r2, [r1, #4]
++	.if	\ret_r0
++	str	r0, [r1]
++	.else
++	ldr	r2, [sp, #S_R0]
++	str	r2, [r1]
++	.endif
++	msr	psp, r1
++	v6m_restore_callee
++	add	sp, #S_FRAME_SIZE
++	ldr	r0, =EXC_RET_THREADMODE_PROCESSSTACK
++	cpsie	i
++	bx	r0
++	.endm
+--- /dev/null
++++ b/arch/arm/kernel/entry-v6m-vectors.S
+@@ -0,0 +1,115 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Cortex-M0+ exception and task switch bodies for Linux 4.4.302.
++ * Uses NVIC dispatch from the upstream ARMv7M NOMMU implementation.
++ */
++	.text
++	.thumb
++	.p2align 2
++	.thumb_func
++__invalid_entry:
++	v7m_exception_entry
++#ifdef CONFIG_PRINTK
++	ldr	r0, =strerr
++	mrs	r1, ipsr
++	mov	r2, lr
++	bl	printk
++#endif
++	mov	r0, sp
++	bl	show_regs
++1:	b	1b
++ENDPROC(__invalid_entry)
++
++	.thumb_func
++__irq_entry:
++	v7m_exception_entry
++	mrs	r0, ipsr
++	movs	r1, #63		@ ARMv6-M VECTACTIVE is six bits.
++	ands	r0, r1
++	subs	r0, #16
++	mov	r1, sp
++	push	{r2, lr}	@ AAPCS SP alignment
++	bl	nvic_handle_irq
++	pop	{r2, r3}
++	mov	lr, r3
++
++	/* EXC_RETURN == ...fd: PendSV work for userspace (thread/PSP).
++	 * ARMv6-M does not provide ARMv7-M ICSR.RETTOBASE. Returning to
++	 * handler mode (nested IRQ) or MSP must consume the original frame.
++	 */
++	movs	r2, #12
++	ands	r2, r3
++	cmp	r2, #12
++	bne	2f
++	v6m_thread_info r1
++	ldr	r2, [r1, #TI_FLAGS]
++	ldr	r3, =_TIF_WORK_MASK
++	tst	r2, r3
++	beq	2f
++	ldr	r1, =BASEADDR_V7M_SCB
++	ldr	r0, =V7M_SCB_ICSR_PENDSVSET
++	str	r0, [r1, #V7M_SCB_ICSR]
++2:
++	cpsid	i
++	v6m_restore_callee
++	add	sp, #S_FRAME_SIZE
++	cpsie	i
++	bx	lr
++ENDPROC(__irq_entry)
++
++	.thumb_func
++__pendsv_entry:
++	v7m_exception_entry
++	/* PendSV is lowest priority; in the intended Linux mode every
++	 * PendSV is raised from a return to Thread mode on PSP.
++	 */
++	ldr	r1, =BASEADDR_V7M_SCB
++	ldr	r0, =V7M_SCB_ICSR_PENDSVCLR
++	str	r0, [r1, #V7M_SCB_ICSR]
++	v6m_thread_info r1
++	mov	tsk, r1
++	movs	r0, #0
++	mov	why, r0
++	ldr	r0, =ret_to_user
++	bx	r0
++ENDPROC(__pendsv_entry)
++
++	.thumb_func
++ENTRY(__switch_to)
++	.fnstart
++	.cantunwind
++	adds	r1, #TI_CPU_SAVE
++	stmia	r1!, {r4-r7}
++	mov	r4, r8
++	mov	r5, r9
++	mov	r6, r10
++	mov	r7, r11
++	stmia	r1!, {r4-r7}
++	mov	r3, sp
++	str	r3, [r1]
++	mov	r3, lr
++	str	r3, [r1, #4]
++	mov	r5, r0
++	mov	r4, r2
++	adds	r4, #TI_CPU_SAVE
++	ldr	r0, =thread_notify_head
++	movs	r1, #THREAD_NOTIFY_SWITCH
++	bl	atomic_notifier_call_chain
++	mov	r3, r4
++	mov	r0, r5
++	adds	r3, #16
++	ldmia	r3!, {r4-r7}
++	mov	r8, r4
++	mov	r9, r5
++	mov	r10, r6
++	mov	r11, r7
++	ldr	r1, [r3]
++	ldr	r2, [r3, #4]
++	subs	r3, #32
++	ldmia	r3!, {r4-r7}
++	mov	sp, r1
++	bx	r2
++	.fnend
++ENDPROC(__switch_to)
++
++	.ltorg
++strerr: .asciz "\nUnhandled exception: IPSR = %08lx LR = %08lx\n"
+--- a/arch/arm/kernel/entry-v7m.S
++++ b/arch/arm/kernel/entry-v7m.S
+@@ -20,6 +20,9 @@
+ #error "CONFIG_TRACE_IRQFLAGS not supported on the current ARMv7M implementation"
+ #endif
+ 
++#if (defined(__ARM_ARCH_6M__) || defined(__ARM_ARCH_6SM__))
++#include "entry-v6m-vectors.S"
++#else
+ __invalid_entry:
+ 	v7m_exception_entry
+ #ifdef CONFIG_PRINTK
+@@ -115,6 +118,7 @@
+ 	ldr	pc, [ip, #4]!
+ 	.fnend
+ ENDPROC(__switch_to)
++#endif /* original ARMv7-M */
+ 
+ 	.data
+ #if CONFIG_CPU_V7M_NUM_IRQ <= 112
+--- a/arch/arm/kernel/head-common.S
++++ b/arch/arm/kernel/head-common.S
+@@ -44,6 +44,30 @@
+  *  r2 either valid atags pointer, valid dtb pointer, or zero
+  *  r5, r6 corrupted
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++__vet_atags:
++	movs	r5, #3
++	tst	r2, r5
++	bne	1f
++	ldr	r5, [r2, #0]
++#ifdef CONFIG_OF_FLATTREE
++	ldr	r6, =OF_DT_MAGIC
++	cmp	r5, r6
++	beq	2f
++#endif
++	cmp	r5, #ATAG_CORE_SIZE
++	beq	3f
++	cmp	r5, #ATAG_CORE_SIZE_EMPTY
++	bne	1f
++3:	ldr	r5, [r2, #4]
++	ldr	r6, =ATAG_CORE
++	cmp	r5, r6
++	bne	1f
++2:	bx	lr
++1:	movs	r2, #0
++	bx	lr
++ENDPROC(__vet_atags)
++#else
+ __vet_atags:
+ 	tst	r2, #0x3			@ aligned?
+ 	bne	1f
+@@ -67,6 +91,8 @@
+ 1:	mov	r2, #0
+ 	ret	lr
+ ENDPROC(__vet_atags)
++#endif
++
+ 
+ /*
+  * The following fragment of code is executed with the MMU on in MMU mode,
+@@ -78,6 +104,38 @@
+  *  r9  = processor ID
+  */
+ 	__INIT
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++__mmap_switched:
++	adr	r3, __mmap_switched_data
++	ldmia	r3!, {r4-r7}
++	cmp	r4, r5
++	beq	2f
++1:	cmp	r5, r6
++	bhs	2f
++	ldr	r0, [r4]
++	str	r0, [r5]
++	adds	r4, #4
++	adds	r5, #4
++	b	1b
++2:	movs	r0, #0
++	mov	fp, r0
++3:	cmp	r6, r7
++	bhs	4f
++	str	r0, [r6]
++	adds	r6, #4
++	b	3b
++4:	ldmia	r3!, {r4-r7}
++	ldr	r3, [r3]
++	mov	sp, r3
++	mov	r0, r9
++	str	r0, [r4]
++	str	r1, [r5]
++	str	r2, [r6]
++	/* No CP15 on M0+; the control-register pointer is null. */
++	bl	start_kernel
++5:	b	5b
++ENDPROC(__mmap_switched)
++#else
+ __mmap_switched:
+ 	adr	r3, __mmap_switched_data
+ 
+@@ -103,6 +161,8 @@
+ 	strne	r0, [r7]			@ Save control register values
+ 	b	start_kernel
+ ENDPROC(__mmap_switched)
++#endif
++
+ 
+ 	.align	2
+ 	.type	__mmap_switched_data, %object
+@@ -128,6 +188,17 @@
+ /*
+  * This provides a C-API version of __lookup_processor_type
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++ENTRY(lookup_processor_type)
++	push	{r3-r7, lr}
++	mov	r7, r9
++	mov	r9, r0
++	bl	__lookup_processor_type
++	mov	r0, r5
++	mov	r9, r7
++	pop	{r3-r7, pc}
++ENDPROC(lookup_processor_type)
++#else
+ ENTRY(lookup_processor_type)
+ 	stmfd	sp!, {r4 - r6, r9, lr}
+ 	mov	r9, r0
+@@ -135,6 +206,8 @@
+ 	mov	r0, r5
+ 	ldmfd	sp!, {r4 - r6, r9, pc}
+ ENDPROC(lookup_processor_type)
++#endif
++
+ 
+ /*
+  * Read processor ID register (CP#15, CR0), and look up in the linker-built
+@@ -149,6 +222,28 @@
+  *	r5 = proc_info pointer in physical address space
+  *	r9 = cpuid (preserved)
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++__lookup_processor_type:
++	adr	r3, __lookup_processor_type_data
++	ldr	r4, [r3]
++	subs	r4, r3, r4
++	ldr	r5, [r3, #4]
++	adds	r5, r5, r4
++	ldr	r6, [r3, #8]
++	adds	r6, r6, r4
++1:	ldr	r3, [r5]
++	ldr	r4, [r5, #4]
++	mov	r0, r9
++	ands	r4, r0
++	cmp	r3, r4
++	beq	2f
++	adds	r5, #PROC_INFO_SZ
++	cmp	r5, r6
++	blo	1b
++	movs	r5, #0
++2:	bx	lr
++ENDPROC(__lookup_processor_type)
++#else
+ __lookup_processor_type:
+ 	adr	r3, __lookup_processor_type_data
+ 	ldmia	r3, {r4 - r6}
+@@ -165,6 +260,8 @@
+ 	mov	r5, #0				@ unknown processor
+ 2:	ret	lr
+ ENDPROC(__lookup_processor_type)
++#endif
++
+ 
+ /*
+  * Look in <asm/procinfo.h> for information about the __proc_info structure.
+--- a/arch/arm/kernel/head-nommu.S
++++ b/arch/arm/kernel/head-nommu.S
+@@ -38,6 +38,39 @@
+  */
+ 
+ 	__HEAD
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	.thumb
++ENTRY(stext)
++	cpsid	i
++	ldr	r3, =BASEADDR_V7M_SCB
++	ldr	r3, [r3, #V7M_SCB_CPUID]
++	mov	r9, r3
++	bl	__lookup_processor_type
++	cmp	r5, #0
++	bne	2f
++	ldr	r3, =__error_p
++	movs	r4, #1
++	orrs	r3, r4
++	bx	r3
++2:
++	mov	r10, r5
++	ldr	r3, [r5, #PROCINFO_INITFUNC]
++	adds	r3, r3, r5
++	movs	r4, #1
++	orrs	r3, r4
++	adr	r4, 1f
++	adds	r4, #1
++	mov	lr, r4
++	bx	r3
++	.align	2
++1:	bl	__after_proc_init
++	ldr	r3, =__mmap_switched
++	movs	r4, #1
++	orrs	r3, r4
++	bx	r3
++ENDPROC(stext)
++	.ltorg
++#else
+ 
+ #ifdef CONFIG_CPU_THUMBONLY
+ 	.thumb
+@@ -85,6 +118,8 @@
+ 1:	bl	__after_proc_init
+ 	b	__mmap_switched
+ ENDPROC(stext)
++#endif
++
+ 
+ #ifdef CONFIG_SMP
+ 	.text
+--- a/arch/arm/kernel/process.c
++++ b/arch/arm/kernel/process.c
+@@ -290,6 +290,21 @@
+ 
+ unsigned long get_wchan(struct task_struct *p)
+ {
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_ARM_UNWIND) && !defined(CONFIG_FRAME_POINTER)
++	unsigned long sp, pc, stack_page;
++	/* No unverified frame walk on Thumb-1. If the real saved task
++	 * context is outside scheduler code, it is all we can report.
++	 * Otherwise wchan is unknown (zero), as the Linux API permits. */
++	if (!p || p == current || p->state == TASK_RUNNING)
++		return 0;
++	sp = thread_saved_sp(p);
++	pc = thread_saved_pc(p) & ~1UL;
++	stack_page = (unsigned long)task_stack_page(p);
++	if (sp < stack_page || sp >= stack_page + THREAD_SIZE ||
++	    !pc || in_sched_functions(pc))
++		return 0;
++	return pc;
++#else
+ 	struct stackframe frame;
+ 	unsigned long stack_page;
+ 	int count = 0;
+@@ -310,6 +325,7 @@
+ 			return frame.pc;
+ 	} while (count ++ < 16);
+ 	return 0;
++#endif
+ }
+ 
+ unsigned long arch_randomize_brk(struct mm_struct *mm)
+--- a/arch/arm/kernel/setup.c
++++ b/arch/arm/kernel/setup.c
+@@ -229,7 +229,8 @@
+ 	"6TEJ",
+ 	"7",
+ 	"7M",
+-	"?(12)",
++	"6M",
++	"?(13)",
+ 	"?(13)",
+ 	"?(14)",
+ 	"?(15)",
+@@ -240,7 +241,11 @@
+ #ifdef CONFIG_CPU_V7M
+ static int __get_cpu_architecture(void)
+ {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	return CPU_ARCH_ARMv6M;
++#else
+ 	return CPU_ARCH_ARMv7M;
++#endif
+ }
+ #else
+ static int __get_cpu_architecture(void)
+@@ -318,7 +323,7 @@
+ {
+ 	unsigned int arch = cpu_architecture();
+ 
+-	if (arch == CPU_ARCH_ARMv7M) {
++	if (arch == CPU_ARCH_ARMv7M || arch == CPU_ARCH_ARMv6M) {
+ 		cacheid = 0;
+ 	} else if (arch >= CPU_ARCH_ARMv6) {
+ 		unsigned int cachetype = read_cpuid_cachetype();
+--- a/arch/arm/kernel/signal.c
++++ b/arch/arm/kernel/signal.c
+@@ -171,6 +171,19 @@
+ 		regs->ARM_cpsr = context.arm_cpsr;
+ 	}
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	if (!err) {
++		unsigned long xpsr = regs->ARM_cpsr;
++		/* IPSR must identify Thread mode and EPSR.T must be set.
++		 * The exception exit reconstructs stack-alignment bit 9. */
++		if ((xpsr & (PSR_T_BIT | 0x1ffUL)) != PSR_T_BIT ||
++		    (regs->ARM_sp & 3))
++			err = 1;
++		regs->ARM_cpsr = (xpsr & (PSR_N_BIT | PSR_Z_BIT |
++					 PSR_C_BIT | PSR_V_BIT)) | PSR_T_BIT;
++		regs->ARM_pc &= ~1UL;
++	}
++#endif
+ 	err |= !valid_user_regs(regs);
+ 
+ 	aux = (struct aux_sigframe __user *) sf->uc.uc_regspace;
+@@ -372,6 +385,16 @@
+ 	}
+ #endif
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* ARM state and an ARM restorer are not executable on Cortex-M0+.
++	 * Keep the normal Linux Thumb signal ABI and clear reserved xPSR bits. */
++	if (!(handler & 1) ||
++	    ((ksig->ka.sa.sa_flags & SA_RESTORER) &&
++	     !((unsigned long)ksig->ka.sa.sa_restorer & 1)))
++		return 1;
++	thumb = 1;
++	cpsr = PSR_T_BIT;
++#endif
+ 	if (ksig->ka.sa.sa_flags & SA_RESTORER) {
+ 		retcode = (unsigned long)ksig->ka.sa.sa_restorer;
+ 	} else {
+@@ -416,7 +439,11 @@
+ 	regs->ARM_r0 = ksig->sig;
+ 	regs->ARM_sp = (unsigned long)frame;
+ 	regs->ARM_lr = retcode;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	regs->ARM_pc = handler & ~1UL;
++#else
+ 	regs->ARM_pc = handler;
++#endif
+ 	regs->ARM_cpsr = cpsr;
+ 
+ 	return 0;
+--- a/arch/arm/kernel/sigreturn_codes.S
++++ b/arch/arm/kernel/sigreturn_codes.S
+@@ -78,7 +78,11 @@
+ 	/* Thumb sigreturn syscall code snippet */
+ 	thumb_slot 0
+ 	movs	r7, #(__NR_sigreturn - __NR_SYSCALL_BASE)
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	.inst.n 0xdf00		@ Thumb SVC #0, EABI syscall number in r7
++#else
+ 	swi	#0
++#endif
+ 
+ 	/* ARM sigreturn_rt syscall code snippet */
+ 	arm_slot 1
+@@ -88,7 +92,11 @@
+ 	/* Thumb sigreturn_rt syscall code snippet */
+ 	thumb_slot 1
+ 	movs	r7, #(__NR_rt_sigreturn - __NR_SYSCALL_BASE)
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	.inst.n 0xdf00		@ Thumb SVC #0, EABI syscall number in r7
++#else
+ 	swi	#0
++#endif
+ 
+ 	/*
+ 	 * Note on addtional space: setup_return in signal.c
+--- a/arch/arm/kernel/stacktrace.c
++++ b/arch/arm/kernel/stacktrace.c
+@@ -70,6 +70,12 @@
+ void notrace walk_stackframe(struct stackframe *frame,
+ 		     int (*fn)(struct stackframe *, void *), void *data)
+ {
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_ARM_UNWIND) && !defined(CONFIG_FRAME_POINTER)
++	/* Expose only the supplied, real initial frame. A complete
++	 * Thumb-1 unwinder is not implemented and no frame is invented. */
++	if (frame && frame->pc)
++		fn(frame, data);
++#else
+ 	while (1) {
+ 		int ret;
+ 
+@@ -79,6 +85,7 @@
+ 		if (ret < 0)
+ 			break;
+ 	}
++#endif
+ }
+ EXPORT_SYMBOL(walk_stackframe);
+ 
+--- a/arch/arm/kernel/traps.c
++++ b/arch/arm/kernel/traps.c
+@@ -184,6 +184,25 @@
+ {
+ 	unwind_backtrace(regs, tsk);
+ }
++#elif defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
++/* No Thumb-1 unwinder yet. Report only actual saved/context registers,
++ * never pretend a complete backtrace or follow unchecked frame pointers. */
++static void dump_backtrace(struct pt_regs *regs, struct task_struct *tsk)
++{
++	if (regs) {
++		printk("RP2040 fault context: PC=%08lx LR=%08lx SP=%08lx\n",
++			regs->ARM_pc, regs->ARM_lr, regs->ARM_sp);
++	} else if (tsk && tsk != current) {
++		printk("RP2040 saved task context: PC=%08lx SP=%08lx\n",
++			(unsigned long)thread_saved_pc(tsk),
++			(unsigned long)thread_saved_sp(tsk));
++	} else {
++		unsigned long sp;
++		asm volatile("mov %0, sp" : "=l" (sp));
++		printk("RP2040 current context: caller=%pS SP=%08lx\n",
++			(void *)_RET_IP_, sp);
++	}
++}
+ #else
+ static void dump_backtrace(struct pt_regs *regs, struct task_struct *tsk)
+ {
+@@ -237,7 +256,9 @@
+ #else
+ #define S_SMP ""
+ #endif
+-#ifdef CONFIG_THUMB2_KERNEL
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
++#define S_ISA " THUMB1"
++#elif defined(CONFIG_THUMB2_KERNEL)
+ #define S_ISA " THUMB2"
+ #else
+ #define S_ISA " ARM"
+@@ -656,7 +677,11 @@
+ 		dump_instr("", regs);
+ 		if (user_mode(regs)) {
+ 			__show_regs(regs);
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++			dump_backtrace(regs, current);
++#else
+ 			c_backtrace(frame_pointer(regs), processor_mode(regs));
++#endif
+ 		}
+ 	}
+ #endif
+--- a/arch/arm/lib/Makefile
++++ b/arch/arm/lib/Makefile
+@@ -4,6 +4,12 @@
+ # Copyright (C) 1995-2000 Russell King
+ #
+ 
++ifeq ($(CONFIG_RP2040_NATIVE_EXPERIMENTAL),y)
++# Strict ARMv6-M Thumb-1: generic Linux strings/find_bit/div64,
++# C EABI/MMIO fallbacks and only Thumb-1 assembly.
++lib-y := rp2040-thumb1.o rp2040-stack.o rp2040-csum.o delay.o
++CFLAGS_rp2040-thumb1.o += -fno-builtin -fno-tree-loop-distribute-patterns
++else
+ lib-y		:= backtrace.o changebit.o csumipv6.o csumpartial.o   \
+ 		   csumpartialcopy.o csumpartialcopyuser.o clearbit.o \
+ 		   delay.o delay-loop.o findbit.o memchr.o memcpy.o   \
+@@ -39,3 +45,5 @@
+   CFLAGS_xor-neon.o		+= $(NEON_FLAGS)
+   obj-$(CONFIG_XOR_BLOCKS)	+= xor-neon.o
+ endif
++
++endif # CONFIG_RP2040_NATIVE_EXPERIMENTAL
+--- /dev/null
++++ b/arch/arm/lib/rp2040-csum.c
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Original Thumb-1 equivalent of the upstream generic partial checksum.
++ * No unaligned halfword/word accesses: RP2040 is little-endian and v6-M
++ * faults on unaligned wide accesses. IEEE one-complement end-around carry. */
++#include <linux/types.h>
++#include <linux/string.h>
++#include <linux/uaccess.h>
++#include <linux/errno.h>
++#include <linux/export.h>
++
++__wsum csum_partial(const void *buff, int len, __wsum seed)
++{
++	const u8 *p = buff;
++	u32 sum = 0, old = (__force u32)seed;
++
++	/* Each word is in native little-endian order. Fold the data portion
++	 * to 16 bits exactly as upstream lib/checksum.c before adding seed.
++	 * An odd final byte is zero-padded in the upper byte. */
++	while (len >= 2) {
++		sum += (u32)p[0] | ((u32)p[1] << 8);
++		sum = (sum & 0xffffU) + (sum >> 16);
++		p += 2;
++		len -= 2;
++	}
++	if (len == 1)
++		sum += *p;
++	sum = (sum & 0xffffU) + (sum >> 16);
++	sum = (sum & 0xffffU) + (sum >> 16);
++	sum += old;
++	if (sum < old)
++		sum++;
++	return (__force __wsum)sum;
++}
++EXPORT_SYMBOL(csum_partial);
++
++__wsum csum_partial_copy_nocheck(const void *src, void *dst, int len, __wsum sum)
++{
++	if (len > 0)
++		memcpy(dst, src, len);
++	return csum_partial(dst, len, sum);
++}
++EXPORT_SYMBOL(csum_partial_copy_nocheck);
++
++__wsum csum_partial_copy_from_user(const void __user *src, void *dst,
++				  int len, __wsum sum, int *err_ptr)
++{
++	unsigned long missing = 0;
++	if (len > 0)
++		missing = copy_from_user(dst, src, len);
++	if (missing) {
++		/* Keep the upstream copy+checksum contract: zero any uncopied
++		 * suffix and signal -EFAULT, then checksum destination bytes. */
++		if (missing > (unsigned long)len)
++			missing = len;
++		memset((u8 *)dst + len - missing, 0, missing);
++		*err_ptr = -EFAULT;
++	} else {
++		*err_ptr = 0;
++	}
++	return csum_partial(dst, len, sum);
++}
++EXPORT_SYMBOL(csum_partial_copy_from_user);
+--- /dev/null
++++ b/arch/arm/lib/rp2040-stack.S
+@@ -0,0 +1,60 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Original Thumb-1 AAPCS helpers for RP2040 native Linux. */
++.syntax unified
++.arch armv6-m
++.thumb
++.text
++.align 2
++
++.global __loop_delay
++.type __loop_delay,%function
++.thumb_func
++__loop_delay:
++	cmp r0,#0
++	beq 2f
++1:	subs r0,#1
++	bne 1b
++2:	bx lr
++.size __loop_delay,.-__loop_delay
++
++/* void call_with_stack(void (*fn)(void *), void *arg, void *sp)
++ * Preserve the exact upstream two-word old LR/old SP save layout. */
++.global call_with_stack
++.type call_with_stack,%function
++.thumb_func
++call_with_stack:
++	mov r3,sp
++	subs r2,#8
++	str r3,[r2,#4]
++	mov r3,lr
++	str r3,[r2]
++	mov sp,r2
++	mov r3,r0
++	mov r0,r1
++	blx r3
++	ldr r3,[sp]
++	ldr r2,[sp,#4]
++	mov sp,r2
++	bx r3
++.size call_with_stack,.-call_with_stack
++
++/* AAPCS __aeabi_[lu]ldivmod: two 64-bit args r0-r3, returns quotient r0-r1
++ * and remainder r2-r3. C helper writes four words to an aligned local buffer. */
++.macro divmod64 name, worker
++.global \name
++.type \name,%function
++.thumb_func
++\name:
++	push {r4,lr}
++	sub sp,#24
++	add r4,sp,#8
++	str r4,[sp]
++	bl \worker
++	ldmia r4!,{r0-r3}
++	add sp,#24
++	pop {r4,pc}
++.size \name,.-\name
++.endm
++divmod64 __aeabi_uldivmod, rp2040_udivmod64
++divmod64 __aeabi_ldivmod, rp2040_sdivmod64
++.section .note.GNU-stack,"",%progbits
+--- /dev/null
++++ b/arch/arm/lib/rp2040-thumb1.c
+@@ -0,0 +1,337 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Thumb-1 runtime helpers for experimental UP RP2040 Linux.
++ * Original implementation retaining Linux ARM EABI and raw MMIO contracts.
++ * No MMU, SMP, network checksum or architecture-specific NEON support.
++ */
++#include <linux/types.h>
++#include <linux/string.h>
++#include <asm/delay.h>
++#include <linux/jiffies.h>
++#undef memset
++
++extern void __div0(void);
++extern unsigned long loops_per_jiffy;
++extern void __loop_delay(unsigned long loops);
++
++union halves64 {
++	u64 value;
++	struct { u32 lo, hi; } w;
++};
++
++static u64 packed64(u32 lo, u32 hi)
++{
++	union halves64 x;
++	x.w.lo = lo;
++	x.w.hi = hi;
++	return x.value;
++}
++
++static u64 unsigned_divmod32(u32 n, u32 d)
++{
++	u32 q = 0, r = 0, i;
++	if (!d) {
++		__div0();
++		return packed64(0, n);
++	}
++	for (i = 0; i < 32; i++) {
++		u32 carry = r >> 31;
++		r = (r << 1) | (n >> 31);
++		n <<= 1;
++		q <<= 1;
++		if (carry || r >= d) {
++			r -= d;
++			q |= 1;
++		}
++	}
++	return packed64(q, r);
++}
++
++/* AAPCS32 __aeabi_*divmod returns quotient r0, remainder r1. A 64-bit
++ * C scalar is exactly that two-register little-endian result. */
++u64 __aeabi_uidivmod(u32 n, u32 d) { return unsigned_divmod32(n, d); }
++u32 __aeabi_uidiv(u32 n, u32 d)
++{
++	union halves64 x;
++	x.value = unsigned_divmod32(n, d);
++	return x.w.lo;
++}
++u32 __udivsi3(u32 n, u32 d) __attribute__((alias("__aeabi_uidiv")));
++u32 __umodsi3(u32 n, u32 d)
++{
++	union halves64 x;
++	x.value = unsigned_divmod32(n, d);
++	return x.w.hi;
++}
++
++u64 __aeabi_idivmod(s32 n, s32 d)
++{
++	union halves64 x;
++	u32 a = (u32)n, b = (u32)d;
++	if (n < 0)
++		a = 0U - a;
++	if (d < 0)
++		b = 0U - b;
++	x.value = unsigned_divmod32(a, b);
++	if ((n < 0) != (d < 0))
++		x.w.lo = 0U - x.w.lo;
++	if (n < 0)
++		x.w.hi = 0U - x.w.hi;
++	return x.value;
++}
++s32 __aeabi_idiv(s32 n, s32 d)
++{
++	union halves64 x;
++	x.value = __aeabi_idivmod(n, d);
++	return (s32)x.w.lo;
++}
++s32 __divsi3(s32 n, s32 d) __attribute__((alias("__aeabi_idiv")));
++s32 __modsi3(s32 n, s32 d)
++{
++	union halves64 x;
++	x.value = __aeabi_idivmod(n, d);
++	return (s32)x.w.hi;
++}
++
++static int cmp64(union halves64 a, union halves64 b)
++{
++	if (a.w.hi != b.w.hi)
++		return a.w.hi < b.w.hi ? -1 : 1;
++	if (a.w.lo != b.w.lo)
++		return a.w.lo < b.w.lo ? -1 : 1;
++	return 0;
++}
++int __aeabi_ulcmp(u64 a, u64 b)
++{
++	union halves64 x, y;
++	x.value = a; y.value = b;
++	return cmp64(x, y);
++}
++int __ucmpdi2(u64 a, u64 b) { return __aeabi_ulcmp(a, b) + 1; }
++int __aeabi_lcmp(s64 a, s64 b)
++{
++	union halves64 x, y;
++	x.value = (u64)a; y.value = (u64)b;
++	if ((s32)x.w.hi != (s32)y.w.hi)
++		return (s32)x.w.hi < (s32)y.w.hi ? -1 : 1;
++	if (x.w.lo != y.w.lo)
++		return x.w.lo < y.w.lo ? -1 : 1;
++	return 0;
++}
++
++u64 __aeabi_llsl(u64 n, int s)
++{
++	union halves64 x;
++	x.value = n;
++	if (s <= 0) return n;
++	if (s >= 64) return 0;
++	if (s >= 32) return packed64(0, x.w.lo << (s - 32));
++	return packed64(x.w.lo << s, (x.w.hi << s) | (x.w.lo >> (32 - s)));
++}
++u64 __ashldi3(u64 n, int s) __attribute__((alias("__aeabi_llsl")));
++
++u64 __aeabi_llsr(u64 n, int s)
++{
++	union halves64 x;
++	x.value = n;
++	if (s <= 0) return n;
++	if (s >= 64) return 0;
++	if (s >= 32) return packed64(x.w.hi >> (s - 32), 0);
++	return packed64((x.w.lo >> s) | (x.w.hi << (32 - s)), x.w.hi >> s);
++}
++u64 __lshrdi3(u64 n, int s) __attribute__((alias("__aeabi_llsr")));
++
++s64 __aeabi_lasr(s64 n, int s)
++{
++	union halves64 x;
++	u32 sign;
++	x.value = (u64)n;
++	sign = (s32)x.w.hi < 0 ? ~0U : 0;
++	if (s <= 0) return n;
++	if (s >= 64) return (s64)packed64(sign, sign);
++	if (s >= 32) return (s64)packed64((s32)x.w.hi >> (s - 32), sign);
++	return (s64)packed64((x.w.lo >> s) | (x.w.hi << (32 - s)), (s32)x.w.hi >> s);
++}
++s64 __ashrdi3(s64 n, int s) __attribute__((alias("__aeabi_lasr")));
++
++/* Cortex-M0+ has a 32-bit multiply but no UMULL. Four halfword
++ * products form the low×low doubleword; cross products add its high word. */
++u64 __aeabi_lmul(u64 a, u64 b)
++{
++	union halves64 x, y;
++	u32 x0, x1, y0, y1, w0, w1, w2, t, lo, hi;
++	x.value = a; y.value = b;
++	x0 = x.w.lo & 0xffffU; x1 = x.w.lo >> 16;
++	y0 = y.w.lo & 0xffffU; y1 = y.w.lo >> 16;
++	w0 = x0 * y0;
++	t = x1 * y0 + (w0 >> 16);
++	w1 = t & 0xffffU; w2 = t >> 16;
++	w1 += x0 * y1;
++	lo = (w1 << 16) | (w0 & 0xffffU);
++	hi = x1 * y1 + w2 + (w1 >> 16);
++	hi += x.w.hi * y.w.lo + x.w.lo * y.w.hi;
++	return packed64(lo, hi);
++}
++u64 __muldi3(u64 a, u64 b) __attribute__((alias("__aeabi_lmul")));
++
++u32 __bswapsi2(u32 a) { return __builtin_bswap32(a); }
++u64 __bswapdi2(u64 a)
++{
++	union halves64 x;
++	x.value = a;
++	return packed64(__builtin_bswap32(x.w.hi), __builtin_bswap32(x.w.lo));
++}
++int __clzsi2(u32 n)
++{
++	int i = 0;
++	if (!n) return 32;
++	while (!(n & 0x80000000U)) { i++; n <<= 1; }
++	return i;
++}
++int __ctzsi2(u32 n)
++{
++	int i = 0;
++	if (!n) return 32;
++	while (!(n & 1U)) { i++; n >>= 1; }
++	return i;
++}
++
++static union halves64 neg64(union halves64 x)
++{
++	x.w.lo = 0U - x.w.lo;
++	x.w.hi = ~x.w.hi + (x.w.lo == 0);
++	return x;
++}
++
++/* Assembly wrappers marshal the AAPCS special 4-register divmod result.
++ * Avoid all 64-bit division/multiplication operators here. */
++static void divide64(union halves64 n, union halves64 d,
++		     union halves64 *q, union halves64 *r)
++{
++	u32 i;
++	q->w.lo = q->w.hi = r->w.lo = r->w.hi = 0;
++	if (!(d.w.lo | d.w.hi)) {
++		__div0();
++		*r = n;
++		return;
++	}
++	for (i = 0; i < 64; i++) {
++		u32 carry = r->w.hi >> 31;
++		r->w.hi = (r->w.hi << 1) | (r->w.lo >> 31);
++		r->w.lo = (r->w.lo << 1) | (n.w.hi >> 31);
++		n.w.hi = (n.w.hi << 1) | (n.w.lo >> 31);
++		n.w.lo <<= 1;
++		q->w.hi = (q->w.hi << 1) | (q->w.lo >> 31);
++		q->w.lo <<= 1;
++		if (carry || cmp64(*r, d) >= 0) {
++			u32 old = r->w.lo;
++			r->w.lo -= d.w.lo;
++			r->w.hi -= d.w.hi + (old < d.w.lo);
++			q->w.lo |= 1;
++		}
++	}
++}
++void rp2040_udivmod64(u64 a, u64 b, u32 *out)
++{
++	union halves64 n, d, q, r;
++	n.value = a; d.value = b;
++	divide64(n, d, &q, &r);
++	out[0] = q.w.lo; out[1] = q.w.hi;
++	out[2] = r.w.lo; out[3] = r.w.hi;
++}
++void rp2040_sdivmod64(s64 a, s64 b, u32 *out)
++{
++	union halves64 n, d, q, r;
++	int ns, ds;
++	n.value = (u64)a; d.value = (u64)b;
++	ns = (s32)n.w.hi < 0; ds = (s32)d.w.hi < 0;
++	if (ns) n = neg64(n);
++	if (ds) d = neg64(d);
++	divide64(n, d, &q, &r);
++	if (ns != ds) q = neg64(q);
++	if (ns) r = neg64(r);
++	out[0] = q.w.lo; out[1] = q.w.hi;
++	out[2] = r.w.lo; out[3] = r.w.hi;
++}
++
++/* The ordinary memory/string routines are the upstream generic C
++ * implementations (lib/string.c). Retain compiler EABI helper aliases. */
++void __memzero(void *p, size_t n) { memset(p, 0, n); }
++void __aeabi_memcpy(void *d, const void *s, size_t n) { memcpy(d, s, n); }
++void __aeabi_memcpy4(void *d, const void *s, size_t n) __attribute__((alias("__aeabi_memcpy")));
++void __aeabi_memcpy8(void *d, const void *s, size_t n) __attribute__((alias("__aeabi_memcpy")));
++void __aeabi_memmove(void *d, const void *s, size_t n) { memmove(d, s, n); }
++void __aeabi_memmove4(void *d, const void *s, size_t n) __attribute__((alias("__aeabi_memmove")));
++void __aeabi_memmove8(void *d, const void *s, size_t n) __attribute__((alias("__aeabi_memmove")));
++void __aeabi_memset(void *d, size_t n, int v) { memset(d, v, n); }
++void __aeabi_memset4(void *d, size_t n, int v) __attribute__((alias("__aeabi_memset")));
++void __aeabi_memset8(void *d, size_t n, int v) __attribute__((alias("__aeabi_memset")));
++void __aeabi_memclr(void *d, size_t n) { memset(d, 0, n); }
++void __aeabi_memclr4(void *d, size_t n) __attribute__((alias("__aeabi_memclr")));
++void __aeabi_memclr8(void *d, size_t n) __attribute__((alias("__aeabi_memclr")));
++
++/* Same calibrated-delay arithmetic as the upstream delay loop. */
++void __loop_const_udelay(unsigned long xloops)
++{
++	unsigned long a = (xloops + 0x3fffUL) >> 14;
++	unsigned long b = (loops_per_jiffy + 0x3ffUL) >> 10;
++	__loop_delay((a * b + 0x3fUL) >> 6);
++}
++void __loop_udelay(unsigned long usecs) { __loop_const_udelay(usecs * UDELAY_MULT); }
++
++/* Raw IO repeats hold the MMIO address fixed. Buffer may be unaligned;
++ * RP2040 is little endian. Width of each actual MMIO access is preserved. */
++void __raw_readsb(const volatile void *a, void *d, int n)
++{
++	u8 *p = d;
++	while (n-- > 0) *p++ = *(const volatile u8 *)a;
++}
++void __raw_readsw(const volatile void *a, void *d, int n)
++{
++	u8 *p = d;
++	while (n-- > 0) {
++		u16 v = *(const volatile u16 *)a;
++		*p++ = v; *p++ = v >> 8;
++	}
++}
++void __raw_readsl(const volatile void *a, void *d, int n)
++{
++	u8 *p = d;
++	while (n-- > 0) {
++		u32 v = *(const volatile u32 *)a;
++		*p++ = v; *p++ = v >> 8; *p++ = v >> 16; *p++ = v >> 24;
++	}
++}
++void __raw_writesb(volatile void *a, const void *s, int n)
++{
++	const u8 *p = s;
++	while (n-- > 0) *(volatile u8 *)a = *p++;
++}
++void __raw_writesw(volatile void *a, const void *s, int n)
++{
++	const u8 *p = s;
++	while (n-- > 0) {
++		*(volatile u16 *)a = (u16)p[0] | ((u16)p[1] << 8);
++		p += 2;
++	}
++}
++void __raw_writesl(volatile void *a, const void *s, int n)
++{
++	const u8 *p = s;
++	while (n-- > 0) {
++		*(volatile u32 *)a = (u32)p[0] | ((u32)p[1] << 8) |
++			((u32)p[2] << 16) | ((u32)p[3] << 24);
++		p += 4;
++	}
++}
++void mmiocpy(void *d, const void *s, size_t n)
++{
++	volatile u8 *p = d;
++	const volatile u8 *q = s;
++	while (n--) *p++ = *q++;
++}
++void mmioset(void *d, unsigned int v, size_t n)
++{
++	volatile u8 *p = d;
++	while (n--) *p++ = (u8)v;
++}
+--- a/arch/arm/mm/abort-nommu.S
++++ b/arch/arm/mm/abort-nommu.S
+@@ -14,7 +14,16 @@
+  */
+ 	.align	5
+ ENTRY(nommu_early_abort)
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL)
++	/* Thumb-1 lacks non-flag-setting immediate MOV and long B. Preserve
++	 * the caller's LR for this tail call; r3 is caller-saved. */
++	movs	r0, #0
++	movs	r1, #0
++	ldr	r3, =do_DataAbort
++	bx	r3
++#else
+ 	mov	r0, #0				@ clear r0, r1 (no FSR/FAR)
+ 	mov	r1, #0
+ 	b	do_DataAbort
++#endif
+ ENDPROC(nommu_early_abort)
+--- a/arch/arm/mm/cache-nop.S
++++ b/arch/arm/mm/cache-nop.S
+@@ -10,6 +10,12 @@
+ #include "proc-macros.S"
+ 
+ ENTRY(nop_flush_icache_all)
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* SRAM is coherent; finish writes and invalidate the CPU pipeline.
++	 * This does not program flash or disable the XIP cache. */
++	dsb
++	isb
++#endif
+ 	ret	lr
+ ENDPROC(nop_flush_icache_all)
+ 
+@@ -29,7 +35,13 @@
+ 	.equ nop_coherent_kern_range, nop_flush_icache_all
+ 
+ ENTRY(nop_coherent_user_range)
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	dsb
++	isb
++	movs	r0, #0
++#else
+ 	mov	r0, 0
++#endif
+ 	ret	lr
+ ENDPROC(nop_coherent_user_range)
+ 
+--- a/arch/arm/mm/pabort-legacy.S
++++ b/arch/arm/mm/pabort-legacy.S
+@@ -16,6 +16,12 @@
+ 	.align	5
+ ENTRY(legacy_pabort)
+ 	mov	r0, r4
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	movs	r1, #5
++	ldr	r3, =do_PrefetchAbort
++	bx	r3
++#else
+ 	mov	r1, #5
+ 	b	do_PrefetchAbort
++#endif
+ ENDPROC(legacy_pabort)
+--- a/arch/arm/mm/proc-v7m.S
++++ b/arch/arm/mm/proc-v7m.S
+@@ -73,13 +73,58 @@
+ ENDPROC(cpu_v7m_do_resume)
+ #endif
+ 
+-	.section ".text.init", #alloc, #execinstr
++	.section ".text.init","ax",%progbits
+ 
+ /*
+  *	__v7m_setup
+  *
+  *	This should be able to cover all ARMv7-M cores.
+  */
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++__v7m_setup:
++	/* Bootloader supplies a valid SRAM MSP. Keep it across initial SVC. */
++	mov	r8, r1
++	mov	r11, r2
++	mov	r6, lr
++	mov	r7, sp
++	ldr	r0, =BASEADDR_V7M_SCB
++	/* Ensure no asynchronous interrupt can use the not-yet-copied vector. */
++	ldr	r3, =0xe000e010
++	movs	r5, #0
++	str	r5, [r3]		/* SysTick CTRL */
++	ldr	r3, =0xe000e180
++	mvns	r5, r5
++	str	r5, [r3]		/* single NVIC ICER */
++	ldr	r3, =0xe000e280
++	str	r5, [r3]		/* single NVIC ICPR */
++	ldr	r4, =vector_table
++	str	r4, [r0, #V7M_SCB_VTOR]
++	ldr	r5, =0x80000000
++	str	r5, [r0, #V7M_SCB_SHPR2]
++	ldr	r5, =0x00800000
++	str	r5, [r0, #V7M_SCB_SHPR3]
++	adr	r3, 1f
++	adds	r3, #1
++	ldr	r5, [r4, #(11 * 4)]
++	str	r3, [r4, #(11 * 4)]
++	dsb	sy
++	isb	sy
++	cpsie	i
++	.inst.n 0xdf00		/* SVC #0, ARMv6-M encoding */
++	.align	2
++1:	cpsid	i
++	str	r5, [r4, #(11 * 4)]
++	mov	lr, r6
++	mov	sp, r7
++	movs	r3, #1
++	msr	control, r3
++	isb	sy
++	mov	r1, r8
++	mov	r2, r11
++	bx	lr
++ENDPROC(__v7m_setup)
++	.ltorg
++#else
+ __v7m_setup:
+ 	@ Configure the vector table base address
+ 	ldr	r0, =BASEADDR_V7M_SCB
+@@ -122,6 +167,8 @@
+ 	str	r12, [r0, V7M_SCB_CCR]
+ 	ret	lr
+ ENDPROC(__v7m_setup)
++#endif
++
+ 
+ 	.align 2
+ __v7m_setup_stack:
+@@ -131,19 +178,30 @@
+ 	define_processor_functions v7m, dabort=nommu_early_abort, pabort=legacy_pabort, nommu=1
+ 
+ 	.section ".rodata"
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	string cpu_arch_name, "armv6m"
++	string cpu_elf_name "v6m"
++	string cpu_v7m_name "ARMv6-M Cortex-M0+"
++#else
+ 	string cpu_arch_name, "armv7m"
+ 	string cpu_elf_name "v7m"
+ 	string cpu_v7m_name "ARMv7-M"
++#endif
+ 
+-	.section ".proc.info.init", #alloc
++	.section ".proc.info.init","a",%progbits
+ 
+ 	/*
+ 	 * Match any ARMv7-M processor core.
+ 	 */
+ 	.type	__v7m_proc_info, #object
+ __v7m_proc_info:
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	.long	0x410cc600		@ Cortex-M0+ implementer/part
++	.long	0xff0ffff0		@ Ignore variant and revision
++#else
+ 	.long	0x000f0000		@ Required ID value
+ 	.long	0x000f0000		@ Mask for ID
++#endif
+ 	.long   0			@ proc_info_list.__cpu_mm_mmu_flags
+ 	.long   0			@ proc_info_list.__cpu_io_mmu_flags
+ 	initfn	__v7m_setup, __v7m_proc_info	@ proc_info_list.__cpu_flush

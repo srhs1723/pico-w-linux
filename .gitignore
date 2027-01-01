@@ -1,0 +1,12 @@
+# Generated build products and machine-local data
+/build/
+**/node_modules/
+**/__pycache__/
+*.log
+*.swp
+.env
+.env.*
+*.pem
+*.key
+*.ext4
+.DS_Store

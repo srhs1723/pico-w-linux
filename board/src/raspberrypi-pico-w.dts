@@ -1,0 +1,45 @@
+/dts-v1/;
+/* SPDX-License-Identifier: GPL-2.0-only
+ * USB-only stock SRAM profile: no dynamically populated UART or clock
+ * bus devices. The native bootloader initializes these fixed clocks.
+ * The genuine USB/ADC tty driver binds to machine compatibility. */
+ / {
+    #address-cells = <1>;
+    #size-cells = <1>;
+    compatible = "raspberrypi,pico-w-rp2040", "raspberrypi,rp2040";
+    model = "Raspberry Pi Pico W (RP2040 USB-only, stock SRAM)";
+    interrupt-parent = <&nvic>;
+    chosen { bootargs = "rp2040_early_uart=1 console=ttyPICO0 rdinit=/bin/sh"; };
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        cpu@0 {
+            device_type = "cpu";
+            compatible = "arm,cortex-m0+";
+            reg = <0>;
+            clock-frequency = <48000000>;
+        };
+    };
+    memory@20000000 {
+        device_type = "memory";
+        reg = <0x20000000 0x40000>;
+    };
+    nvic: interrupt-controller@e000e100 {
+        compatible = "arm,armv6m-nvic", "arm,armv7m-nvic";
+        reg = <0xe000e100 0xc00>;
+        interrupt-controller;
+        #interrupt-cells = <1>;
+        #address-cells = <0>;
+    };
+    systick@e000e010 {
+        compatible = "arm,armv7m-systick";
+        reg = <0xe000e010 0x10>;
+        clock-frequency = <1000000>;
+    };
+    timer@40054000 {
+        compatible = "raspberrypi,rp2040-timer";
+        reg = <0x40054000 0x1000>;
+        interrupts = <0>;
+        clock-frequency = <1000000>;
+    };
+};

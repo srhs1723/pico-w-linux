@@ -1,0 +1,15 @@
+{
+  "name": "pico-w-linux-emulation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Exact RP2040 Linux firmware boot and BusyBox test harness",
+  "type": "module",
+  "license": "GPL-2.0-only",
+  "engines": {"node": ">=18.0.0"},
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "boot": "node run-rp2040.mjs",
+    "boot:full": "node run-rp2040.mjs --suite full"
+  },
+  "dependencies": {"rp2040js": "1.4.1"}
+}

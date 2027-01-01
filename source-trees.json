@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "hash_definition": "sha256 of sorted path + NUL + kind(file|symlink) + NUL + content/target SHA256 + newline, UTF-8; no timestamps or modes",
+  "trees": {
+    "linux": {
+      "source": "Linux 4.4.302 + complete four-patch RP2040 port",
+      "regular_files": 52290,
+      "symlinks": 21,
+      "tree_content_sha256": "26c458938c855a7c6a760feb0899f292d6693787ae51cd33a808e7f343b58e72",
+      "upstream_archive_sha256": "35017bb40b604e0b577fc2b87e727632b46608a2ba3a4f5858b9177f58f376b3",
+      "patches": [
+        {
+          "file": "kernel-port/patches/0001-armv6m-rp2040.patch",
+          "sha256": "ccdce642bad44a769dfb1851c4282879062bf3772d2de6f1e9aa09503b9a0328"
+        },
+        {
+          "file": "kernel-port/patches/0002-rp2040-clock-irq-usb-adc.patch",
+          "sha256": "8e59307f99d73ee000b1b9ef14989d18ea5dfe021e9798deb56b9b63637a2b93"
+        },
+        {
+          "file": "kernel-port/patches/0003-low-memory-nommu.patch",
+          "sha256": "ba58a1e0d9063170110c1912221cce7ac04ee1f8400533c0d46ae9e4f74f6c85"
+        },
+        {
+          "file": "kernel-port/patches/0004-xipfs-busybox-root.patch",
+          "sha256": "80001328d5e3557f9c6da0fff9e01285cf1020ee41a0fd80d9b280bcaa8ccc69"
+        }
+      ],
+      "evidence": "Complete clean archive reconstruction and native kernel build verified. Verify the browsable committed Git tree with kernel-port/scripts/verify-source-index.py."
+    },
+    "userspace/busybox": {
+      "source": "busybox-1.36.1",
+      "upstream_archive": "userspace/upstream/busybox-1.36.1.tar.bz2",
+      "upstream_archive_sha256": "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314",
+      "patches": [
+        {
+          "file": "userspace/patches/busybox-integer-printf.patch",
+          "sha256": "e2cc911aa02af5b29efdd1486e6db3b2b911a808d56863935268223f617508a6"
+        },
+        {
+          "file": "userspace/patches/busybox-pid1-smallram.patch",
+          "sha256": "7c9b6ddf04ff8fe328d81cb720875aad3de81f29d1f74cd9eda47dd62ab6483e"
+        },
+        {
+          "file": "userspace/patches/busybox-literal-bracket.patch",
+          "sha256": "d12d6cb8512c4764b13a2172216fc617422bc5a7d39a1c15e2bf02d239b00ce6"
+        },
+        {
+          "file": "userspace/patches/busybox-sharedbuf256.patch",
+          "sha256": "d9d1aec0f39775f7ea8ec21ad6e1a4999b396b6fa21713ae9c19586083662e31"
+        }
+      ],
+      "tree_content_sha256": "ea892b7a6e086e30cd19492936eb8710a3e84325071d253ce1660c0b0a47086f",
+      "regular_files": 2788,
+      "symlinks": 0,
+      "evidence": "All source entries exactly compared against the clean source build used for the public firmware; no compiled/generated build outputs included."
+    },
+    "userspace/uclibc-ng": {
+      "source": "uclibc-ng-xtensa-28290f2b8d06cc44ddb615bcb2a8657ae8880367",
+      "upstream_archive": "userspace/upstream/uclibc-ng-xtensa-28290.tar.gz",
+      "upstream_archive_sha256": "163701363ff52c85c8ba74491f498d3a981d00789b3d97615a6ab56b48909804",
+      "patches": [
+        {
+          "file": "userspace/patches/uclibc-thumb1-split-pic.patch",
+          "sha256": "443152bed03f09c6b6ad89635897a3e606f37c180aca7d0e1172fa7acc9a52c4"
+        },
+        {
+          "file": "userspace/patches/uclibc-dir512.patch",
+          "sha256": "b651e838a3c8d672e5caa832c0c42b2ecd4db580bd9563ea640fafa6266979a2"
+        }
+      ],
+      "tree_content_sha256": "5ec62826f82667d117d64f357d1600819ef5b0c77d55fe1a4215bd27a84a5630",
+      "regular_files": 4916,
+      "symlinks": 0,
+      "evidence": "All source entries exactly compared against the clean source build used for the public firmware; no compiled/generated build outputs included."
+    }
+  }
+}

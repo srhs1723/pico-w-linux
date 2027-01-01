@@ -1,0 +1,120 @@
+{
+  "kernel_elf_sha256": "d33cea56440b9f71d1134cfaca322b04b9431d149d7d6ad67d3adca2c630cb19",
+  "kernel_xip_sha256": "250ef9451cf158bbda0eac4215a98aa9d0a7198d9418191568b1bf4943585fe2",
+  "kernel_xip_bytes": 751500,
+  "kernel_entry": "0x10001001",
+  "main_sram_highwater": "0x20013d00",
+  "main_sram_above_static_bytes": 180992,
+  "reserved_scratch_bytes": 8192,
+  "elf_loads": [
+    {
+      "vaddr": "0x10001000",
+      "paddr": "0x10001000",
+      "filesz": 680224,
+      "memsz": 684032,
+      "flags": 7
+    },
+    {
+      "vaddr": "0x100a8000",
+      "paddr": "0x100a8000",
+      "filesz": 36812,
+      "memsz": 36812,
+      "flags": 7
+    },
+    {
+      "vaddr": "0x20008000",
+      "paddr": "0x100b0fcc",
+      "filesz": 30656,
+      "memsz": 30656,
+      "flags": 6
+    },
+    {
+      "vaddr": "0x2000f7c0",
+      "paddr": "0x2000f7c0",
+      "filesz": 0,
+      "memsz": 17728,
+      "flags": 6
+    }
+  ],
+  "instruction_audit": {
+    "attributes": "Attribute Section: aeabi\nFile Attributes\n  Tag_CPU_name: \"6S-M\"\n  Tag_CPU_arch: v6S-M\n  Tag_CPU_arch_profile: Microcontroller\n  Tag_THUMB_ISA_use: Thumb-1\n  Tag_ABI_PCS_wchar_t: 4\n  Tag_ABI_FP_denormal: Needed\n  Tag_ABI_FP_exceptions: Needed\n  Tag_ABI_FP_number_model: IEEE 754\n  Tag_ABI_align_needed: 8-byte\n  Tag_ABI_enum_size: int\n",
+    "decoded_instructions": 219220,
+    "allowed_wide_instructions": 16000
+  },
+  "xip_payload": {
+    "name": "busybox",
+    "sha256": "50d1550c3ebb4791859393676071531028081434ceed2926cd8ecd7da6c8d40b",
+    "bytes": 116568,
+    "flash_address": "0x1008a000",
+    "bflt_flags": 2,
+    "bflt_stack_bytes": 3072
+  },
+  "boot2_sha256": "7299078ca15ddbe106b0efe5df43e3eede6e4fcbca0264c0792b9267bb5bca15",
+  "boot2_crc": "0d21ec2c",
+  "dtb_sha256": "5867acdb6bc536284d4e5775f7fb677a590bc509d7bd935fd69710e8a362a1fd",
+  "dtb_bytes": 1063,
+  "dtb_offset": "0x478",
+  "board_prefix_sha256": "7033155d2595fc37dda6b7fd0b3dab7091dcc709e8d6f91904934160a5c22452",
+  "uf2_sha256": "6cf6641f791c939f701541836c3788e133e4661661efc90a5aa5fd86d6fb29d1",
+  "uf2_bytes": 1511424,
+  "uf2_records": 2952,
+  "flash_payload_bytes": 755712,
+  "status": "complete clean source rebuild, structural validation and exact RP2040 emulator regression PASS; this public metadata variant has not been flashed or physically boot-tested",
+  "board_profile": "usb-busybox",
+  "combined_raw_sha256": "9e8396de67edb2c2c7f5a2ec6b282c092cce12044f5a264c8752aa96d1c759a4",
+  "combined_raw_bytes": 755596,
+  "kernel_version": "4.4.302-pico-w-native-exp",
+  "linux_upstream_archive_sha256": "35017bb40b604e0b577fc2b87e727632b46608a2ba3a4f5858b9177f58f376b3",
+  "patched_kernel_source_content_sha256": "26c458938c855a7c6a760feb0899f292d6693787ae51cd33a808e7f343b58e72",
+  "patched_kernel_source_files": 52290,
+  "patched_kernel_source_symlinks": 21,
+  "kernel_config_template_sha256": "58cde4e603386a62f9bd05f5bf200b5c6274cad809af5ce80684e8e0880c4c60",
+  "config_path_note": "The only template changes from the hardware-tested configuration are relocatable BusyBox and initramfs input paths.",
+  "build_metadata": {
+    "user": "pico-linux-builder",
+    "host": "reproducible",
+    "version": 14,
+    "timestamp_utc": "2026-12-31T13:38:02Z"
+  },
+  "toolchain": {
+    "gcc": "13.2.1 (Ubuntu 15:13.2.rel1-2)",
+    "binutils": "2.42 (Ubuntu 2.42-1ubuntu1+23)",
+    "arch": "ARMv6-M Thumb-1, Cortex-M0+, soft float"
+  },
+  "userspace": {
+    "busybox": "1.36.1 Hush, source-rebuilt UTC banner",
+    "uclibc_ng": "1.0.48 pinned source fork",
+    "busybox_bflt_sha256": "50d1550c3ebb4791859393676071531028081434ceed2926cd8ecd7da6c8d40b",
+    "initramfs_cpio_sha256": "0476efcd3612315e79229501c21dd79e91e55bdecf5fba29246360058fc557d7",
+    "initramfs_cpio_bytes": 4608,
+    "uapi_headers_compared": 739,
+    "uapi_header_differences": 0
+  },
+  "reference_physical_variant": {
+    "uf2_sha256": "dbc0fa70c747640d69ff448599c30d12937f8eef96405282a793e0f23c817d28",
+    "status": "Physically booted stock Raspberry Pi Pico W; Linux armv6ml, genuine BusyBox Hush PID1 and physical ADC. Reference binary with private historical build metadata is not distributed.",
+    "physical_checks_passed": 8,
+    "memtotal_kib": 196,
+    "memfree_kib_during_meminfo": 20,
+    "memavailable_kib_during_meminfo": 16
+  },
+  "reproducibility_validation": {
+    "fresh_reconstructed_kernel_source_byte_match": true,
+    "patches_applied_with_fuzz": 0,
+    "clean_source_userspace_build": true,
+    "clean_source_kernel_build": true,
+    "clean_source_board_prefix_build": true,
+    "physical_reference_busybox_vs_public_busybox_difference_bytes": 8,
+    "difference_description": "Only eight ASCII banner timestamp bytes. Other machine code, data and relocations equal. Comparing the two sanitized clean kernel builds with these two payloads, only these eight payload bytes and the 20-byte GNU build-id hash differ."
+  },
+  "exact_public_rp2040_emulator": {
+    "status": "PASS 14/14 core, child shell and PID1 guard checks; no panic during core run",
+    "xip_flash_immutable": true,
+    "user_thumb_pc": "0x1008a090",
+    "native_exec_count": 7,
+    "memtotal_kib": 196,
+    "free_kib_at_end_of_core_run": 36,
+    "observed_stack_margin_bytes": 1120,
+    "limitation": "Concurrent pipelines/command substitution can exceed stock SRAM; an extended pipe stress case ran out of memory. Emulated ADC is not a physical measurement."
+  }
+}

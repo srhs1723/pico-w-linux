@@ -1,0 +1,73 @@
+--- a/coreutils/printf.c
++++ b/coreutils/printf.c
+@@ -117,6 +117,7 @@
+ 		arg++;
+ 	*(long long*)result = bb_strtoll(arg, NULL, 0);
+ }
++#if !defined(__UCLIBC__) || defined(__UCLIBC_HAS_FLOATS__)
+ static void FAST_FUNC conv_strtod(const char *arg, void *result)
+ {
+ 	char *end;
+@@ -130,6 +131,8 @@
+ 	}
+ }
+ 
++#endif
++
+ /* Callers should check errno to detect errors */
+ static unsigned long long my_xstrtoull(const char *arg)
+ {
+@@ -145,12 +148,15 @@
+ 		result = 0;
+ 	return result;
+ }
++#if !defined(__UCLIBC__) || defined(__UCLIBC_HAS_FLOATS__)
+ static double my_xstrtod(const char *arg)
+ {
+ 	double result;
+ 	multiconvert(arg, &result, conv_strtod);
+ 	return result;
+ }
++
++#endif
+ 
+ /* Handles %b; return 1 if output is to be short-circuited by \c */
+ static int print_esc_string(const char *str)
+@@ -188,7 +194,9 @@
+ 		const char *argument)
+ {
+ 	long long llv;
++#if !defined(__UCLIBC__) || defined(__UCLIBC_HAS_FLOATS__)
+ 	double dv;
++#endif
+ 	char saved;
+ 	char *have_prec, *have_width;
+ 
+@@ -251,6 +259,7 @@
+ 			}
+ 			break;
+ 		}
++#if !defined(__UCLIBC__) || defined(__UCLIBC_HAS_FLOATS__)
+ 	case 'f':
+ 	case 'e':
+ 	case 'E':
+@@ -269,6 +278,7 @@
+ 				printf(format, field_width, precision, dv);
+ 		}
+ 		break;
++#endif
+ 	} /* switch */
+ 
+ 	format[fmt_length] = saved;
+@@ -353,7 +363,11 @@
+ 			}
+ 			/* Add "ll" if integer modifier, then print */
+ 			{
++				#if !defined(__UCLIBC__) || defined(__UCLIBC_HAS_FLOATS__)
+ 				static const char format_chars[] ALIGN1 = "diouxXfeEgGcs";
++#else
++				static const char format_chars[] ALIGN1 = "diouxXcs";
++#endif
+ 				char *p = strchr(format_chars, *f);
+ 				/* needed - try "printf %" without it */
+ 				if (p == NULL || *f == '\0') {

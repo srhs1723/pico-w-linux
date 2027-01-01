@@ -1,0 +1,17 @@
+--- a/libc/misc/dirent/opendir.c
++++ b/libc/misc/dirent/opendir.c
+@@ -32,6 +32,14 @@
+ 	ptr->dd_max = size;
+ 	if (ptr->dd_max < 512)
+ 		ptr->dd_max = 512;
++#if defined(__ARM_ARCH_6M__) && !defined(__ARCH_USE_MMU__)
++	/* RP2040 has only 264 KiB physical SRAM. st_blksize (typically
++	 * 4096) is an I/O hint, not a getdents record requirement. Even
++	 * Linux NAME_MAX=255 dirents fit in 512 bytes, and readdir refills
++	 * normally. Avoid crossing to an 8 KiB mmap for a single DIR. */
++	if (ptr->dd_max > 512)
++		ptr->dd_max = 512;
++#endif
+ 
+ 	ptr->dd_buf = calloc(1, ptr->dd_max);
+ 	if (!ptr->dd_buf) {

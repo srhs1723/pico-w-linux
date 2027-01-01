@@ -1,0 +1,34 @@
+--- a/scripts/generate_BUFSIZ.sh
++++ b/scripts/generate_BUFSIZ.sh
+@@ -27,7 +27,11 @@
+ generate_std_and_exit() {
+ 	$debug && echo "Configuring: bb_common_bufsiz1[] in bss"
+ 	{
++	echo "#if defined(__ARM_ARCH_6M__) && defined(__uClinux__)"
++	echo "enum { COMMON_BUFSIZE = 256 };"
++	echo "#else"
+ 	echo "enum { COMMON_BUFSIZE = 1024 };"
++	echo "#endif"
+ 	echo "extern char bb_common_bufsiz1[];"
+ 	echo "#define setup_common_bufsiz() ((void)0)"
+ 	} | regenerate "$common_bufsiz_h"
+--- a/coreutils/ls.c
++++ b/coreutils/ls.c
+@@ -339,6 +339,7 @@
+ #endif
+ } FIX_ALIASING;
+ #define G (*(struct globals*)bb_common_bufsiz1)
++_Static_assert(sizeof(struct globals) <= COMMON_BUFSIZE, "applet globals exceed shared buffer");
+ #define INIT_G() do { \
+ 	setup_common_bufsiz(); \
+ 	/* we have to zero it out because of NOEXEC */ \
+--- a/coreutils/tail.c
++++ b/coreutils/tail.c
+@@ -76,6 +76,7 @@
+ 	bool exitcode;
+ } FIX_ALIASING;
+ #define G (*(struct globals*)bb_common_bufsiz1)
++_Static_assert(sizeof(struct globals) <= COMMON_BUFSIZE, "applet globals exceed shared buffer");
+ #define INIT_G() do { setup_common_bufsiz(); } while (0)
+ 
+ static void tail_xprint_header(const char *fmt, const char *filename)

@@ -1,0 +1,3 @@
+# Build products are emitted to the repository-level build/ tree by default.
+__pycache__/
+*.pyc

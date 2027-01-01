@@ -1,0 +1,23 @@
+{
+  "linux-4.4.302/arch/arm/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/arch/arm/boot/dts/sun8i-a23-ippo-q8h-v1.2.dts": "sun8i-a23-q8-tablet.dts",
+  "linux-4.4.302/arch/arm/boot/dts/sun8i-a23-ippo-q8h-v5.dts": "sun8i-a23-q8-tablet.dts",
+  "linux-4.4.302/arch/arm/boot/dts/sun8i-a33-et-q8-v1.6.dts": "sun8i-a33-q8-tablet.dts",
+  "linux-4.4.302/arch/arm/boot/dts/sun8i-a33-ippo-q8h-v1.2.dts": "sun8i-a33-q8-tablet.dts",
+  "linux-4.4.302/arch/arm64/boot/dts/arm/vexpress-v2m-rs1.dtsi": "../../../../arm/boot/dts/vexpress-v2m-rs1.dtsi",
+  "linux-4.4.302/arch/arm64/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/arch/cris/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/arch/metag/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/arch/mips/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/arch/powerpc/boot/dts/include/dt-bindings": "../../../../../include/dt-bindings",
+  "linux-4.4.302/include/dt-bindings/input/linux-event-codes.h": "../../uapi/linux/input-event-codes.h",
+  "linux-4.4.302/tools/testing/selftests/powerpc/copyloops/copyuser_64.S": "../../../../../arch/powerpc/lib/copyuser_64.S",
+  "linux-4.4.302/tools/testing/selftests/powerpc/copyloops/copyuser_power7.S": "../../../../../arch/powerpc/lib/copyuser_power7.S",
+  "linux-4.4.302/tools/testing/selftests/powerpc/copyloops/memcpy_64.S": "../../../../../arch/powerpc/lib/memcpy_64.S",
+  "linux-4.4.302/tools/testing/selftests/powerpc/copyloops/memcpy_power7.S": "../../../../../arch/powerpc/lib/memcpy_power7.S",
+  "linux-4.4.302/tools/testing/selftests/powerpc/primitives/asm/asm-compat.h": "../.././../../../../arch/powerpc/include/asm/asm-compat.h",
+  "linux-4.4.302/tools/testing/selftests/powerpc/primitives/word-at-a-time.h": "../../../../../arch/powerpc/include/asm/word-at-a-time.h",
+  "linux-4.4.302/tools/testing/selftests/powerpc/stringloops/memcmp_64.S": "../../../../../arch/powerpc/lib/memcmp_64.S",
+  "linux-4.4.302/tools/testing/selftests/powerpc/vphn/vphn.c": "../../../../../arch/powerpc/mm/vphn.c",
+  "linux-4.4.302/tools/testing/selftests/powerpc/vphn/vphn.h": "../../../../../arch/powerpc/mm/vphn.h"
+}

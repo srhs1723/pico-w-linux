@@ -1,0 +1,14 @@
+# Complete upstream corresponding sources, bundled for offline userspace build.
+# Every archive is checked against adjacent SHA256SUMS before extraction.
+
+BusyBox 1.36.1 (GPL-2.0):
+https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
+
+uClibc-ng 1.0.48 fork commit 28290f2b8d06cc44ddb615bcb2a8657ae8880367 (LGPL-2.1):
+https://github.com/jcmvbkbc/uclibc-ng-xtensa/tree/28290f2b8d06cc44ddb615bcb2a8657ae8880367
+https://codeload.github.com/jcmvbkbc/uclibc-ng-xtensa/tar.gz/28290f2b8d06cc44ddb615bcb2a8657ae8880367
+163701363ff52c85c8ba74491f498d3a981d00789b3d97615a6ab56b48909804
+
+This fork's ARM sources are compiled for RP2040; no Xtensa, Waiti,
+or other precompiled operating-system userland is incorporated.

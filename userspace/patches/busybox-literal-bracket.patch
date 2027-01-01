@@ -1,0 +1,15 @@
+--- a/shell/hush.c
++++ b/shell/hush.c
+@@ -3311,6 +3311,12 @@
+ /* Helper */
+ static int glob_needed(const char *s)
+ {
++	/* A standalone unmatched '[' is always literal (whether a file
++	 * called '[' exists or not). Avoid a needless DIR allocation for
++	 * the standard test builtin on tiny RP2040. All other patterns
++	 * retain the upstream path and normal wildcard semantics. */
++	if (HUSH_PICO_SMALL && s[0] == '[' && s[1] == '\0')
++		return 0;
+ 	while (*s) {
+ 		if (*s == '\\') {
+ 			if (!s[1])

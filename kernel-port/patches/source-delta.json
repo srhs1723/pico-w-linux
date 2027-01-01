@@ -1,0 +1,643 @@
+{
+  "upstream_archive_sha256": "35017bb40b604e0b577fc2b87e727632b46608a2ba3a4f5858b9177f58f376b3",
+  "upstream_release": "4.4.302",
+  "tree_content_sha256": "26c458938c855a7c6a760feb0899f292d6693787ae51cd33a808e7f343b58e72",
+  "tree_content_hash_definition": "sha256 of sorted path + NUL + kind(file|symlink) + NUL + content/target SHA256 + newline, UTF-8; no timestamps or modes",
+  "regular_files": 52290,
+  "symlinks": 21,
+  "changes": [
+    {
+      "path": "arch/arm/Kconfig",
+      "change": "modified",
+      "upstream_sha256": "55b8ebacf85294af9552374c478739bf59993b830bc7a7298394f3ae0d85c41f",
+      "ported_sha256": "8705b440254a372ca50c1667aba77359b1cda8a2801dda32fe7dcdb76e8efb37",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 64583
+    },
+    {
+      "path": "arch/arm/Makefile",
+      "change": "modified",
+      "upstream_sha256": "0e68a91e6927e5e0637e83a4bd6acc506c268ecc83c26122476890bf469754d5",
+      "ported_sha256": "c35546f9a04c063620edaf6a4bd2287156dd7a789586915083a1b10b9f4daebe",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 13381
+    },
+    {
+      "path": "arch/arm/include/asm/atomic.h",
+      "change": "modified",
+      "upstream_sha256": "9f6fe7f12392703271b268179b8e4e72fd62af63a041ead1a097c6e4bf57bf92",
+      "ported_sha256": "c58251152828771d9053f8b611bee3c48aa3230444a7f96368a6faa989184dc4",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 10886
+    },
+    {
+      "path": "arch/arm/include/asm/barrier.h",
+      "change": "modified",
+      "upstream_sha256": "875177a83b8672ff7c5c06d40c03040f4acdc5e69bfe3ab3d0713285daf67e0d",
+      "ported_sha256": "44908a0200867eb46f5690effb03e0bc5695c54c8d34140ed30fc2c997c8b95b",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 3941
+    },
+    {
+      "path": "arch/arm/include/asm/bitops.h",
+      "change": "modified",
+      "upstream_sha256": "848a7eee47d932ee897a733240527c74c1377c2687f9fd465237b3fb20c3c04e",
+      "ported_sha256": "c563e443e61fdc42c5f8d436a8744e25f46b90a708ab32b1578846bbb83d0cab",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 8992
+    },
+    {
+      "path": "arch/arm/include/asm/cmpxchg.h",
+      "change": "modified",
+      "upstream_sha256": "763269a89ffdd9a43bb44f921b6e2ebfa156752342d427f15f4d7e73f43a4ac4",
+      "ported_sha256": "d3311eb18574089c45a2f673dc6751127263c690208ebe73988fdbb87c69cadf",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 6679
+    },
+    {
+      "path": "arch/arm/include/asm/div64.h",
+      "change": "modified",
+      "upstream_sha256": "2edc75c9b1ccfcf7b098645933f33f27cb4586d62866ff2cfa9d23b59522d64f",
+      "ported_sha256": "6b668f9ea361465dfdbe17abbcf84532446594b10d900f7b6b9d80c55bcf949b",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 7881
+    },
+    {
+      "path": "arch/arm/include/asm/irqflags.h",
+      "change": "modified",
+      "upstream_sha256": "acf781a6524abfca095ede306853194a12830afc1bd721e5795dd36f900ef425",
+      "ported_sha256": "8c7c56d560b8a6adf6175006505c6b9a76f3e4f705f653306bce02d8f588bdac",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 4115
+    },
+    {
+      "path": "arch/arm/include/asm/processor.h",
+      "change": "modified",
+      "upstream_sha256": "428cea9080b9807bf34da918c1829fb9b666512a2812aeaa8e9b4baaa7599395",
+      "ported_sha256": "997b81ae537f1c81b88ea021950c3f6c72befbab4def7d97fa3e55c92ff8c4fb",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 3279
+    },
+    {
+      "path": "arch/arm/include/asm/ptrace.h",
+      "change": "modified",
+      "upstream_sha256": "457ec8b7c8eb9dd49d1caa6b1d13cc5fb67553f2970ae186eb2d96303876dff3",
+      "ported_sha256": "b51f9d5d23e6425f9f1cbb7d9d63550162336af0c037d46b50bb2177cf8316b2",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 4416
+    },
+    {
+      "path": "arch/arm/include/asm/string.h",
+      "change": "modified",
+      "upstream_sha256": "4fe916018746d6834e091512d8d0b2fc08a19e13c820401aa3f552455df00482",
+      "ported_sha256": "780035f3514faedc73d085d0daf511419ef81893d2bb82f4e7bd01e94adff6bc",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 1209
+    },
+    {
+      "path": "arch/arm/include/asm/system_info.h",
+      "change": "modified",
+      "upstream_sha256": "0fc253b5dc42d1c0b5d3bd1ee73372b1a227e864b058febdd289b19b6de5e7df",
+      "ported_sha256": "5b1c77f596f15d1c1154e5fa828a265492e522b677697364f42bd9efa80a79c1",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 752
+    },
+    {
+      "path": "arch/arm/include/asm/thread_info.h",
+      "change": "modified",
+      "upstream_sha256": "816cfd43d411339fcc7d975cda6bd179709029b67466bdd9650a49372b6a1807",
+      "ported_sha256": "ad634941df4f6561e5567e5ea53c7a0f03d33e9b3904d68bd8bfe80a5c0988d2",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 5826
+    },
+    {
+      "path": "arch/arm/include/asm/uaccess.h",
+      "change": "modified",
+      "upstream_sha256": "8030a368e1403c2453dbd61b84c596099a129731961cb540e53b843097ca9e52",
+      "ported_sha256": "921d403169b491410d0992dd29f046ea3969a4be00dbcdfba6214ffaa15bb5ca",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 19327
+    },
+    {
+      "path": "arch/arm/include/asm/unified.h",
+      "change": "modified",
+      "upstream_sha256": "df648d8ae19446136a9151316105b9b1692185363919fe5d2bb697d34c4b3363",
+      "ported_sha256": "7232f28a0c5178a6be242ff3f911f067a4c0c62b8b1ec964cf3d00d8b7ea16b2",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 2957
+    },
+    {
+      "path": "arch/arm/kernel/entry-common.S",
+      "change": "modified",
+      "upstream_sha256": "8e51098e87b0f0b661694c7d08162c5f1e38b4de3cd926e2672775dc978ee358",
+      "ported_sha256": "d719f9821aaec65ee2cf6bdff5552046297e1dc20de0c041c65e77e14029f48d",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 10375
+    },
+    {
+      "path": "arch/arm/kernel/entry-header.S",
+      "change": "modified",
+      "upstream_sha256": "d7917b1601ab10b90417a6b55b96c8a12adb4e6941243cba3d82e3714b904e43",
+      "ported_sha256": "9d507efb6e21e38d0cb2356388747a4a9d2cd9602489620a99d2c9ce8cd5c12a",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 11460
+    },
+    {
+      "path": "arch/arm/kernel/entry-v6m-common.S",
+      "change": "added",
+      "ported_sha256": "cb432fe279917437ef508df103bb7795759019d328f5faa8d828f4794c4e76da",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 3779
+    },
+    {
+      "path": "arch/arm/kernel/entry-v6m-macros.S",
+      "change": "added",
+      "ported_sha256": "1917cffb9ac7aa7021a211849be203c98952537895409edaaba3c26c3a718608",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 2342
+    },
+    {
+      "path": "arch/arm/kernel/entry-v6m-vectors.S",
+      "change": "added",
+      "ported_sha256": "fa15b95402391b5c3aaaef9501a75e966eb16f3803f8bd21e58e39fd247c91a1",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 2200
+    },
+    {
+      "path": "arch/arm/kernel/entry-v7m.S",
+      "change": "modified",
+      "upstream_sha256": "f8d53e604fe74d91bdd3486615fe92150bda979a563f21659a1cabc54c708b76",
+      "ported_sha256": "70d2e0933d47071f1150fa44c68435fcd4bee761b0b8b65975b40f60defd6e25",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 3652
+    },
+    {
+      "path": "arch/arm/kernel/head-common.S",
+      "change": "modified",
+      "upstream_sha256": "cc3ebb18d861ddf85765f47fbfef54bbba2224c1354219b0d574cb2c46976602",
+      "ported_sha256": "b96aef81898e28c41638549860f0a98aedc53b5283209b481397e7fe256e05e0",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 7000
+    },
+    {
+      "path": "arch/arm/kernel/head-nommu.S",
+      "change": "modified",
+      "upstream_sha256": "73759dfa2b41c68681c508af5214646d145b7173cc06fc7b0b502fbd72613c47",
+      "ported_sha256": "833f3e5e76126d8ecbf8e307ad8be08b53054df7fd8e531457bffaf8afc7bb29",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 7817
+    },
+    {
+      "path": "arch/arm/kernel/process.c",
+      "change": "modified",
+      "upstream_sha256": "5624b34627abbf77608530c9b56d441ab0a877dd1d1a0ae23848182bb4ed2e74",
+      "ported_sha256": "66e5be2d5d4449b6fd14fe8204f10e7154ed4d4ff707401606c1c7576ed5d3c9",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 11336
+    },
+    {
+      "path": "arch/arm/kernel/setup.c",
+      "change": "modified",
+      "upstream_sha256": "ee461ffa3fa60d57a619c136fc7aa3261bbb414156fa73be2fd73f1e9a69be75",
+      "ported_sha256": "59a555cd95b71d0398258e16aaabdb0f2b9f6d9956a20ec83bfa583d7778dc43",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 28413
+    },
+    {
+      "path": "arch/arm/kernel/signal.c",
+      "change": "modified",
+      "upstream_sha256": "356fb74c031fe6587fd2949d56a5e849ca7e808de644c64ffddf3fec631e052d",
+      "ported_sha256": "582ceb89d6e6a722d571029dfcc1d68205bb95fb15dea2609d4b658cae6b8ba7",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 16986
+    },
+    {
+      "path": "arch/arm/kernel/sigreturn_codes.S",
+      "change": "modified",
+      "upstream_sha256": "f60a509b5993e5d75c1a5c528a96a5da3b604753d917daadd7dccd2ae36afc13",
+      "ported_sha256": "2a97acd23bcdafedebd6795f4895ef7e850741ed4a6117063df54cf0b4bb16dc",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 3134
+    },
+    {
+      "path": "arch/arm/kernel/stacktrace.c",
+      "change": "modified",
+      "upstream_sha256": "0f3f7db3f6e2f7b966b781e9470551f66196b1551e685dcac03bc679b67e2456",
+      "ported_sha256": "6287ba83c6188d4d22b0d479c017e503f64c282d2903d958ad7342f191a7f94e",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 5534
+    },
+    {
+      "path": "arch/arm/kernel/traps.c",
+      "change": "modified",
+      "upstream_sha256": "8f886566276958160ea3deb13b61490eae37e172c6a27d2804d539d1aabf5730",
+      "ported_sha256": "3cd881d8b60b47057266801aed6752452f5b6c7f789549e39aee6de5c7ed1b8f",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 21123
+    },
+    {
+      "path": "arch/arm/lib/Makefile",
+      "change": "modified",
+      "upstream_sha256": "6184d629fc7e1998ede73143eaf808ff942ea429523161575982f0c8e702c75a",
+      "ported_sha256": "bda953e24cb42a64e2e65079e914b7fdca0817ad03526b96851ea348220c78ac",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 1740
+    },
+    {
+      "path": "arch/arm/lib/rp2040-csum.c",
+      "change": "added",
+      "ported_sha256": "b97d7712af07efee85909fe88aba9b102d6ede92ad3c7947dfa089717ef2f19d",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 1836
+    },
+    {
+      "path": "arch/arm/lib/rp2040-stack.S",
+      "change": "added",
+      "ported_sha256": "1469b0dee239479391a856955ea556c230a11c8c64b9b5c22f2a40d164525be9",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 1234
+    },
+    {
+      "path": "arch/arm/lib/rp2040-thumb1.c",
+      "change": "added",
+      "ported_sha256": "9a51faecebd0105e8358f0a61ce205b30254c82bdc2a29304cac1b513c12b6f4",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 9026
+    },
+    {
+      "path": "arch/arm/mach-rp2040/Makefile",
+      "change": "added",
+      "ported_sha256": "26330622d6b048f2e01b4b27064bb7ee3b94ef52ba5eb0ad1ca592c92d996aa9",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 20
+    },
+    {
+      "path": "arch/arm/mach-rp2040/Makefile.boot",
+      "change": "added",
+      "ported_sha256": "9948ff3025e6250968162813cb7b984c2f7308401d8ea696776922a55f76cb66",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 25
+    },
+    {
+      "path": "arch/arm/mach-rp2040/board-dt.c",
+      "change": "added",
+      "ported_sha256": "3bf6e2782a84ab45cd0b891a5b96abc955163118288d9973bd85d0fa39b2a7e1",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 1666
+    },
+    {
+      "path": "arch/arm/mm/abort-nommu.S",
+      "change": "modified",
+      "upstream_sha256": "37b83bd4f3dc3d39bd36d4a8c1791d196f2c5f20958c52c453a7de2822445a11",
+      "ported_sha256": "162e1f938150ebf3a8765f0a0dd3a94409f7998888da81b066825d55d0f9e569",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 708
+    },
+    {
+      "path": "arch/arm/mm/cache-nop.S",
+      "change": "modified",
+      "upstream_sha256": "851e3653df066288ad532f0f4532af2ba0a4ff28c48a16b5122a7e0ae50ee354",
+      "ported_sha256": "6a995bad76b5451fba9f1091c74921deddc545b83863b9aaf896fe130120a8bf",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 1585
+    },
+    {
+      "path": "arch/arm/mm/pabort-legacy.S",
+      "change": "modified",
+      "upstream_sha256": "4be054b71461547c776714992596bb68e5d0221751b50fa0686ff6624f82d687",
+      "ported_sha256": "cc9d44610e2325513d387fc21710588713801f71e50fe90e55ad2c28fd588452",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 503
+    },
+    {
+      "path": "arch/arm/mm/proc-v7m.S",
+      "change": "modified",
+      "upstream_sha256": "1ec7c3f73b59ceb42ece480c4d941b11178773004416f1acec033bcc71b22dfd",
+      "ported_sha256": "0fe6653ef46d6c4a351c4ac1912bce6c7e2b06f6bb131887eb86593b025b6bd7",
+      "patch": "0001-armv6m-rp2040.patch",
+      "bytes": 5149
+    },
+    {
+      "path": "drivers/base/dd.c",
+      "change": "modified",
+      "upstream_sha256": "f7f051c7a288eba70ca403568b3ba2107c8187aea75a4ab216c002176833fdcf",
+      "ported_sha256": "c54c4ba123c6841132ee79491f59158e923198895098d0ac98f01812a5810d7f",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 21226
+    },
+    {
+      "path": "drivers/char/mem.c",
+      "change": "modified",
+      "upstream_sha256": "c17d8035b24f856447a12a421d2a30b31edcfc747937a91215d4186debb7c1a7",
+      "ported_sha256": "48cdfe1975b3ac4a57204c0077f4792c9d7b3dd33326a9ca5f591ac0bef108c7",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 20030
+    },
+    {
+      "path": "drivers/clocksource/Kconfig",
+      "change": "modified",
+      "upstream_sha256": "854e9f772238bb5cfdd75cbdec61233bb1da5e33924df08f931c3f370a5817ce",
+      "ported_sha256": "ff095854e3282579e78309df6760b86bf1ce19bfaebd449681d56bfac1f8b11a",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 7594
+    },
+    {
+      "path": "drivers/clocksource/Makefile",
+      "change": "modified",
+      "upstream_sha256": "01b13793b8befb716368ff4e4743e92ea82104d23b78978808780f39793f7e71",
+      "ported_sha256": "704a9496e2262dd7eb40119ac8d8d4b5c0053031df4fd9e34b09bf9428166980",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 3119
+    },
+    {
+      "path": "drivers/clocksource/timer-rp2040.c",
+      "change": "added",
+      "ported_sha256": "4b725341818c947bec0ebaf33a8d2b8ba199fc670c027a4ce40788852b3d96d8",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 3806
+    },
+    {
+      "path": "drivers/irqchip/irq-nvic.c",
+      "change": "modified",
+      "upstream_sha256": "de698077628c4265b4ad5d26eb9a9b2523e342f4c0d0393a55bca9a2412a9c3e",
+      "ported_sha256": "ef6fc6e81d582fdce7bf658e6460fcf5e58c8e36ee76ad00d22006e67991a809",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 3978
+    },
+    {
+      "path": "drivers/tty/Makefile",
+      "change": "modified",
+      "upstream_sha256": "62b1533373b074ef2b6c432a7632ea18cd00cca431f9a93b00416cb1ad1d0d72",
+      "ported_sha256": "ca765e405c9438a50a8579525d3a1e7cbe06c6172009e806f24a000e87068ac1",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 1223
+    },
+    {
+      "path": "drivers/tty/pico-console/Makefile",
+      "change": "added",
+      "ported_sha256": "777122ed5f22377a858f45ea086c5fa147af883486f999dddb6fb44e9645f837",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 245
+    },
+    {
+      "path": "drivers/tty/pico-console/pico-console.c",
+      "change": "added",
+      "ported_sha256": "951611aeda68ba3af67c81c251766d1dc14be2f76353aad991e4e911d8f1f59f",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 7925
+    },
+    {
+      "path": "drivers/tty/pico-console/pico_adc.c",
+      "change": "added",
+      "ported_sha256": "02ea2c28145f3e74bb1fcc05a2a6ced24b585fc617b0066ce1363192049866e5",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 2173
+    },
+    {
+      "path": "drivers/tty/pico-console/pico_hal.h",
+      "change": "added",
+      "ported_sha256": "418acc2c7b291353f4c74e96ec06acb245131a7485fab893e277ee1e577e9d9a",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 1005
+    },
+    {
+      "path": "drivers/tty/pico-console/pico_usb.c",
+      "change": "added",
+      "ported_sha256": "66dd31a3ce9173d64bf519492e8adf75148399aa850a8d5c0cf97d3121516ec0",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 17866
+    },
+    {
+      "path": "drivers/tty/pico-console/rp2040_hal_mmio.h",
+      "change": "added",
+      "ported_sha256": "71865c06deafc6cc7883f81ae572a0469e11a07cce408e967655513a75dc2abf",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 1735
+    },
+    {
+      "path": "drivers/tty/tty_io.c",
+      "change": "modified",
+      "upstream_sha256": "d03668527046ded858df379cebf0479bad3e857fb73a46166374e5b544fd99a1",
+      "ported_sha256": "05baadf3a626c2008b408092bc122ca5cb0b40d1b837c27b8d1d2c608b446dbf",
+      "patch": "0002-rp2040-clock-irq-usb-adc.patch",
+      "bytes": 93659
+    },
+    {
+      "path": "fs/Kconfig",
+      "change": "modified",
+      "upstream_sha256": "5934d545cb8e495dc1a91fa0b9f4b076ca3fdaaa0978d509989a8f4313014d1c",
+      "ported_sha256": "888807a8d7c6eed6b7650ec729c575245192f092bfa273320c581308a5d6932a",
+      "patch": "0004-xipfs-busybox-root.patch",
+      "bytes": 7227
+    },
+    {
+      "path": "fs/Makefile",
+      "change": "modified",
+      "upstream_sha256": "8d4038cf39b5d13d64dee232744a5a46cdbd0d5088cf7d644409f37135588aad",
+      "ported_sha256": "ceaa1b4578aa85f12d95c14d304d47d26e9877ebee4b21a40d9a4972920b6526",
+      "patch": "0004-xipfs-busybox-root.patch",
+      "bytes": 4450
+    },
+    {
+      "path": "fs/namei.c",
+      "change": "modified",
+      "upstream_sha256": "5f6564e98d8720bfdd0581c715b54e1f4fa9303319804fa955496225370670e1",
+      "ported_sha256": "e6bb0b4b894c315ee88b8a1c7b782dbb7d4a8343e0912b07e22d1e3cfa716fee",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 122129
+    },
+    {
+      "path": "fs/rp2040-xipblob.S",
+      "change": "added",
+      "ported_sha256": "c9171c7203bb94faf8ebce3cc7db382dc71635e27ef94145e1017a209b888561",
+      "patch": "0004-xipfs-busybox-root.patch",
+      "bytes": 369
+    },
+    {
+      "path": "fs/rp2040-xipfs.c",
+      "change": "added",
+      "ported_sha256": "cec4d49c8183bc1d042e6c487118912175425d78b9a62931525d870d809500db",
+      "patch": "0004-xipfs-busybox-root.patch",
+      "bytes": 6446
+    },
+    {
+      "path": "include/linux/memblock.h",
+      "change": "modified",
+      "upstream_sha256": "c36418e51beea9de002803e825cc918bee6a8eac4cb12d709ee18b606665b6ee",
+      "ported_sha256": "ca56d7a6aa4283ba6a82d712210f2999ac40684881b14e1661f58e8e4431e51e",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 14301
+    },
+    {
+      "path": "include/linux/percpu.h",
+      "change": "modified",
+      "upstream_sha256": "9365ec4534ba99de617f4fb292fe09824a14675389d0eac5f9fe14a224fdea06",
+      "ported_sha256": "dc789e8058b753ffb00a553f4a2a9f13d8340fdc9a1360c882b1b3c90f547238",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 4956
+    },
+    {
+      "path": "include/linux/pid_namespace.h",
+      "change": "modified",
+      "upstream_sha256": "fefabb979ae49237ea2755e840980eaa09bd76a31f8e1e74b390ebd26724230b",
+      "ported_sha256": "0c2af2c3c9baa4c34469dc97928e07b60fe7f6fbe300eb0f2173a0fca54e5532",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 2528
+    },
+    {
+      "path": "include/linux/threads.h",
+      "change": "modified",
+      "upstream_sha256": "af4bd99f8c87600c050a8666ddbf921d0ad8a2402d96a45b07dc97bd0788d7ad",
+      "ported_sha256": "5f1cfd7b27e9c75ed4c01b89c49479d841111bc762a7e0cd733b68a72042ece6",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 1425
+    },
+    {
+      "path": "include/linux/tty.h",
+      "change": "modified",
+      "upstream_sha256": "a51d4f4d1fab33cc6481ec9d995199d799d2df7abf5e000a4af88056b056c064",
+      "ported_sha256": "a080feac6d5401d7101e90e9e51716f915ac6c0b093725ea1379391ab0367853",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 24920
+    },
+    {
+      "path": "init/initramfs.c",
+      "change": "modified",
+      "upstream_sha256": "5e8c57f719ef60061c06817ea35a489e54aec6c2991a0dd6d84604b3737fb97c",
+      "ported_sha256": "a392962026aedb9488cd85245347f5a14b49dd4ad15da4a8f9fa7361e54f287c",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 15841
+    },
+    {
+      "path": "init/main.c",
+      "change": "modified",
+      "upstream_sha256": "ac5188cd36a85bc9b57ffac635acb95b4c455cbabb6fc000be561a59b80368c6",
+      "ported_sha256": "5de59b6d3c7f4a01b004d6dd20c9adb217130f914b777451032d65c936f75782",
+      "patch": "0004-xipfs-busybox-root.patch",
+      "bytes": 25775
+    },
+    {
+      "path": "kernel/irq/internals.h",
+      "change": "modified",
+      "upstream_sha256": "5b8f94e5979a602d94a4af174852d9cdc30a817951328743ba19a5c86e112f67",
+      "ported_sha256": "71dfa073ed9c8aa56f96ea32809a32c496dfd89a53a8e82e9ec0dd051d56f953",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 6980
+    },
+    {
+      "path": "kernel/pid.c",
+      "change": "modified",
+      "upstream_sha256": "c5bce1e634aa4197be6d8206ef3de411d34415c6aa30f7e19b8f0208b198c155",
+      "ported_sha256": "4bede72660733f1f5b5cc7a56ee98661cf853a653a6de327d54317a1abcd9e08",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 15350
+    },
+    {
+      "path": "kernel/pid_namespace.c",
+      "change": "modified",
+      "upstream_sha256": "602bd061a51fb62026e0fa1dc4d226edac325f52eaadb9e23623e2ed67357391",
+      "ported_sha256": "13af9a0455f7b1ba5a32918467ff1b8f3cecb5bac9c9e0be5a7212adee9d0dae",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 10255
+    },
+    {
+      "path": "kernel/printk/printk.c",
+      "change": "modified",
+      "upstream_sha256": "1e531081416b4334a564a995edc773038ce46e9ca61e969eacda50dba14827f5",
+      "ported_sha256": "6cf882ea5242bed28ce91be63d6e93b951165c59583bed62b62b2304b6bf8b47",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 82795
+    },
+    {
+      "path": "kernel/time/posix-timers.c",
+      "change": "modified",
+      "upstream_sha256": "1b0932ad5c9ab13b7cd61dd8e02813345122e60dadda25307cee30e541e9b253",
+      "ported_sha256": "6de363776ae68e87fddccaf770f8442a3e8137e6c03f7f2aa5cdaae1cfff855a",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 31602
+    },
+    {
+      "path": "kernel/workqueue.c",
+      "change": "modified",
+      "upstream_sha256": "99069e506b555680ec2cda2e28f6a7bcf4bb92bbc0b285ae30f3625514adc94c",
+      "ported_sha256": "c220fea25d3e5b6124943cb9b773d365468d1b3fd9dc6eab17fa931571d237db",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 152596
+    },
+    {
+      "path": "mm/backing-dev.c",
+      "change": "modified",
+      "upstream_sha256": "4652864b4d236ad0712b0b6b5b0d843fc7808f3c609ca7547a361bc41abbb8d3",
+      "ported_sha256": "0b48b23c6b0dd8e1d920768980b5bf583f04b052949413f983a61bbb3c737f6d",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 28020
+    },
+    {
+      "path": "mm/filemap.c",
+      "change": "modified",
+      "upstream_sha256": "d6c512e5266757c0cafa8e94add505200c966377d365dadbe3caf5ab3a5b1f09",
+      "ported_sha256": "328396bedb67a47386f811b6306563a522cf2c66069962bcbdc40e3e4fd8d9a4",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 76826
+    },
+    {
+      "path": "mm/internal.h",
+      "change": "modified",
+      "upstream_sha256": "9a28661635d1bd5d14eed9d3ed8ab4b96fa5ae972d7f6bf78c88c7bfee6f5278",
+      "ported_sha256": "54b7946eb8f143e0b439c4c8895bf7c907f7abde489429136773ae519d165fd9",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 15908
+    },
+    {
+      "path": "mm/page_alloc.c",
+      "change": "modified",
+      "upstream_sha256": "3fda7a582953f1222023e5b58150367624d0ac4effe3239386b9d460b35bbad3",
+      "ported_sha256": "01808d6623ba08b4edf020feff7c99f87e11a9f7bb7f72928003c2d739266a99",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 198458
+    },
+    {
+      "path": "mm/percpu.c",
+      "change": "modified",
+      "upstream_sha256": "c065a1d6dd21aab119759466f74c60618703fd07c240ce82c583b84a8cfcbffe",
+      "ported_sha256": "29b8e8a16155948979cc09328e880d7429311684256692bdcb3f38e18ebeda2a",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 68523
+    },
+    {
+      "path": "mm/slob.c",
+      "change": "modified",
+      "upstream_sha256": "71d1698853417506c048d069e82589b30e38023e0a2d8e7d6ec22b4d32d8ff37",
+      "ported_sha256": "a26cb099aec7635138c3a40ce42a8c8b8082fa188ca143d6b7654c8a3867339b",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 18082
+    },
+    {
+      "path": "mm/vmscan.c",
+      "change": "modified",
+      "upstream_sha256": "2bdaf36a1e015a3c98e23176eb33e1be054ee58817db766b28a03a25afab7249",
+      "ported_sha256": "8fbd366fcc1993dec93a1b36e9a28bb2039a857e3bd305f74e60390be334855c",
+      "patch": "0003-low-memory-nommu.patch",
+      "bytes": 115264
+    }
+  ],
+  "patches": [
+    {
+      "file": "0001-armv6m-rp2040.patch",
+      "sha256": "ccdce642bad44a769dfb1851c4282879062bf3772d2de6f1e9aa09503b9a0328"
+    },
+    {
+      "file": "0002-rp2040-clock-irq-usb-adc.patch",
+      "sha256": "8e59307f99d73ee000b1b9ef14989d18ea5dfe021e9798deb56b9b63637a2b93"
+    },
+    {
+      "file": "0003-low-memory-nommu.patch",
+      "sha256": "ba58a1e0d9063170110c1912221cce7ac04ee1f8400533c0d46ae9e4f74f6c85"
+    },
+    {
+      "file": "0004-xipfs-busybox-root.patch",
+      "sha256": "80001328d5e3557f9c6da0fff9e01285cf1020ee41a0fd80d9b280bcaa8ccc69"
+    }
+  ],
+  "mode_note": "Upstream archive modes preserved; the live checkout has some incidental owner-only write modes from atomic patch application. These do not affect contents or build."
+}
