@@ -24,7 +24,7 @@ command -v gcc make bc python3 sha256sum
 if [[ "${REFERENCE_PAYLOADS:-0}" = 1 ]]; then
   BUSYBOX="${BUSYBOX_BFLT:-$ROOT/userspace/reference/busybox.bflt}"
   CPIO="${INITRAMFS_CPIO:-$ROOT/userspace/reference/initramfs.cpio}"
-  printf '%s  %s\n' 7c65a31c0b4ccc37c971f2e637fda3843cc185c8a99ee6560c8c7fc0a3f7327e "$BUSYBOX" | sha256sum -c -
+  printf '%s  %s\n' 5c68804614879ad536a8faa2d1bfabefaaae5e90ada8513e40d7902e76966aa4 "$BUSYBOX" | sha256sum -c -
   printf '%s  %s\n' 0476efcd3612315e79229501c21dd79e91e55bdecf5fba29246360058fc557d7 "$CPIO" | sha256sum -c -
 else
   BUSYBOX="${BUSYBOX_BFLT:-$BUILD/userspace/busybox.bflt}"
@@ -47,13 +47,13 @@ assert pathlib.Path(sys.argv[2]).read_bytes().startswith(b'070701')
 PY
 mkdir -p "$O"
 # Do not share the source checkout's Kbuild output: separate O= directory.
-cp -- "$HERE/config/pico-w-v6-lowram.config" "$O/.config"
+cp -- "$HERE/config/pico-w-v7-lowram.config" "$O/.config"
 "$SRC/scripts/config" --file "$O/.config" --set-str INITRAMFS_SOURCE "$CPIO" --set-str RP2040_XIPFS_PAYLOAD "$BUSYBOX"
-# Stable, public-safe build metadata. The physical test build had local compile
-# metadata; this deliberately uses generic identities and has a distinct SHA.
+# Stable, public-safe metadata used by the physically verified V7 release.
+# Keep the generic builder identity, build number and UTC timestamp fixed.
 export KBUILD_BUILD_USER=pico-linux-builder KBUILD_BUILD_HOST=reproducible
-export KBUILD_BUILD_VERSION=14 KBUILD_BUILD_TIMESTAMP='Thu Dec 31 13:38:02 UTC 2026'
-export SOURCE_DATE_EPOCH=1798724282
+export KBUILD_BUILD_VERSION=17 KBUILD_BUILD_TIMESTAMP='Fri Jan 1 12:05:00 UTC 2027'
+export SOURCE_DATE_EPOCH=1798805100
 build=(make -C "$SRC" O="$O" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" HOSTCFLAGS="-Wall -O2 -fcommon")
 "${build[@]}" olddefconfig
 "${build[@]}" -j"$JOBS" xipImage

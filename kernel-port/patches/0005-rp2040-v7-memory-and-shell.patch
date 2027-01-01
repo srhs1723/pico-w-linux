@@ -1,0 +1,130 @@
+--- a/fs/dcache.c
++++ b/fs/dcache.c
+@@ -3299,19 +3299,32 @@
+ {
+ 	int error;
+ 	struct path pwd, root;
+-	char *page = __getname();
+-
++	char *page;
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	/* The usual cwd on this tiny NOMMU board is short. Don't reserve
++	 * a whole page for it. Long paths retry the unchanged full limit. */
++	unsigned int capacity = 256;
++
++	page = kmalloc(capacity, GFP_KERNEL);
++#else
++	unsigned int capacity = PATH_MAX;
++
++	page = __getname();
++#endif
+ 	if (!page)
+ 		return -ENOMEM;
+ 
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++retry_path:
++#endif
+ 	rcu_read_lock();
+ 	get_fs_root_and_pwd_rcu(current->fs, &root, &pwd);
+ 
+ 	error = -ENOENT;
+ 	if (!d_unlinked(pwd.dentry)) {
+ 		unsigned long len;
+-		char *cwd = page + PATH_MAX;
+-		int buflen = PATH_MAX;
++		char *cwd = page + capacity;
++		int buflen = capacity;
+ 
+ 		prepend(&cwd, &buflen, "\0", 1);
+ 		error = prepend_path(&pwd, &root, &cwd, &buflen);
+@@ -3328,7 +3341,7 @@
+ 		}
+ 
+ 		error = -ERANGE;
+-		len = PATH_MAX + page - cwd;
++		len = capacity + page - cwd;
+ 		if (len <= size) {
+ 			error = len;
+ 			if (copy_to_user(buf, cwd, len))
+@@ -3339,10 +3352,22 @@
+ 	}
+ 
+ out:
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++	if (capacity != PATH_MAX) {
++		kfree(page);
++		if (error == -ENAMETOOLONG) {
++			capacity = PATH_MAX;
++			page = __getname();
++			if (!page)
++				return -ENOMEM;
++			goto retry_path;
++		}
++		return error;
++	}
++#endif
+ 	__putname(page);
+ 	return error;
+ }
+-
+ /*
+  * Test whether new_dentry is a subdirectory of old_dentry.
+  *
+--- a/fs/pipe.c
++++ b/fs/pipe.c
+@@ -628,7 +628,14 @@
+ 
+ 	pipe = kzalloc(sizeof(struct pipe_inode_info), GFP_KERNEL);
+ 	if (pipe) {
++#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
++		/* Four metadata slots suffice for the stock 264 KiB board,
++		 * preserving a 16 KiB pipe and PAGE_SIZE atomic writes.
++		 * Normal F_SETPIPE_SZ growth remains available. */
++		unsigned long pipe_bufs = 4;
++#else
+ 		unsigned long pipe_bufs = PIPE_DEF_BUFFERS;
++#endif
+ 		struct user_struct *user = get_current_user();
+ 
+ 		if (pipe_bufs * PAGE_SIZE > pipe_max_size && !capable(CAP_SYS_RESOURCE))
+--- a/kernel/workqueue.c
++++ b/kernel/workqueue.c
+@@ -82,7 +82,14 @@
+ 	WORKER_NOT_RUNNING	= WORKER_PREP | WORKER_CPU_INTENSIVE |
+ 				  WORKER_UNBOUND | WORKER_REBOUND,
+ 
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
++	/* Tiny, fixed CPU0 profile: separate queue/flush domains share a
++	 * single runnable pool; the linked profile uses no high-priority
++	 * work consumer. Avoid retaining a wholly unused worker stack. */
++	NR_STD_WORKER_POOLS	= 1,
++#else
+ 	NR_STD_WORKER_POOLS	= 2,		/* # standard pools per cpu */
++#endif
+ 
+ 	UNBOUND_POOL_HASH_ORDER	= 6,		/* hashed by pool->attrs */
+ 	BUSY_WORKER_HASH_ORDER	= 6,		/* 64 pointers */
+@@ -3795,7 +3802,11 @@
+ 
+ static int alloc_and_link_pwqs(struct workqueue_struct *wq)
+ {
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
++	bool highpri = false;
++#else
+ 	bool highpri = wq->flags & WQ_HIGHPRI;
++#endif
+ 	int cpu, ret;
+ 
+ 	if (!(wq->flags & WQ_UNBOUND)) {
+@@ -5321,7 +5332,11 @@
+ 
+ static int __init init_workqueues(void)
+ {
++#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
++	int std_nice[NR_STD_WORKER_POOLS] = { 0 };
++#else
+ 	int std_nice[NR_STD_WORKER_POOLS] = { 0, HIGHPRI_NICE_LEVEL };
++#endif
+ 	int i, cpu;
+ 
+ 	WARN_ON(__alignof__(struct pool_workqueue) < __alignof__(long long));

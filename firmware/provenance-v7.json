@@ -1,0 +1,24 @@
+{
+  "version": "v7-lowram",
+  "base_commit": "eb92c93603b4e73781d469c33bd78842014f5735",
+  "firmware": {
+    "name": "pico-w-linux-v7-lowram.uf2",
+    "bytes": 1534976,
+    "sha256": "22477545ca5ab31254b7a3f8d5696e33d019de5d3cc0e6cc86c2a63371650956"
+  },
+  "kernel_source_sha256": "9872f4b99819871a6bc8ce6be7e92284fffb26d046c2b50daa0fa89ada8b8054",
+  "kernel_patch_sha256": "727cae70af3301a3387c1061892000892fdae21f314e672339e25166d24c8774",
+  "kernel_config_sha256": "08073780b416c45c900e0817044a8f882e28846537530f923c9cef257575695f",
+  "busybox_config_sha256": "0ba3b9404542ea7f46b2d617dc0f1a9f8b2e058886950ea536c5c937e507b11c",
+  "busybox_bflt_sha256": "5c68804614879ad536a8faa2d1bfabefaaae5e90ada8513e40d7902e76966aa4",
+  "build_version": "17",
+  "build_timestamp_utc": "Fri Jan 1 12:05:00 UTC 2027",
+  "model": "Exact V7 firmware passed native Thumb-1, ELF, bFLT XIP, DTB and UF2 byte-reconstruction audits, plus exact RP2040 model suites: core 14/14, full 16/16, shell 10/10, files 9/9, compact 11/11, applets 3/3, repeat 13/13 and deep 6/6. Bounded two-stage pipelines and command substitution passed in the model. Three-stage pipelines can still OOM; minimum observed uname -a NOFORK stack headroom was 108 bytes.",
+  "hardware": "Exact public V7 UF2 SHA-256 22477545ca5ab31254b7a3f8d5696e33d019de5d3cc0e6cc86c2a63371650956 physically booted stock Pico W on 2027-01-01 UTC: USB CDC 2e8a:000a, native Linux armv6ml, BusyBox list exactly 38 applets, basename/dirname, two-stage printf to wc pipeline (4 bytes), command substitution, for loop, ADC raw readings, and /proc/meminfo passed. df executed with an empty mount-table result. No panic observed; serial released. This does not establish arbitrary multistage pipelines, calibrated ADC, or general POSIX completeness.",
+  "ram": "Exact compact V7 model: 196 KiB managed, idle 56 KiB free, memory-reporting child 32 KiB free / 28 KiB available, full suite minimum 28 KiB free. These are modeled measurements, not physical results. Actual V7 physical memory-reporting child: 196 KiB managed, 36 KiB free / 32 KiB available, versus V6 physical 20 KiB free / 16 KiB available in the corresponding test.",
+  "limitations": "Experimental EOL kernel for stock Pico W. No Wi-Fi, Bluetooth, persistent user filesystem or full POSIX claim.",
+  "kernel_elf_sha256": "5ac3abd600d81f9d1ccda9d662bc5923ba35fe032026aebf34b8f523746ed0bc",
+  "kernel_xip_sha256": "74854ec0373eefa8dd60b474077a64869a5d067c10e5a3a34444bcff33555d5a",
+  "public_release": "v1.1",
+  "base_commit_note": "Corresponding v1.0 source snapshot after the public history was consolidated. The firmware and build inputs are unchanged."
+}

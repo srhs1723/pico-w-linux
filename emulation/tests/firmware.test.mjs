@@ -75,3 +75,12 @@ test('rejects mismatched profile, malformed relocation and extra raw bytes',()=>
   f=fixture({badFDT:true});assert.throws(()=>loadFirmware(f.raw,f.elf),/PID1/);
   f=fixture();assert.throws(()=>loadFirmware(Buffer.concat([f.raw,Buffer.alloc(1)]),f.elf),/length/);
 });
+
+test('rejects corrupted observation symbols before the model can read unrelated addresses',()=>{
+  // The existing fixture symbol ordering places vm_stat at index 5.
+  const {elf}=fixture(); const bad=Buffer.from(elf);
+  bad.writeUInt32LE(0x40000000,0x3600+5*16+4);
+  assert.throws(()=>parseKernelELF(bad),/RAM symbol outside main SRAM/);
+  const badCode=Buffer.from(elf);badCode.writeUInt32LE(0x20000401,0x3600+1*16+4);
+  assert.throws(()=>parseKernelELF(badCode),/code symbol outside linked XIP LOAD/);
+});

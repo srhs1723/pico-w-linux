@@ -3299,19 +3299,32 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 {
 	int error;
 	struct path pwd, root;
-	char *page = __getname();
+	char *page;
+#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
+	/* The usual cwd on this tiny NOMMU board is short. Don't reserve
+	 * a whole page for it. Long paths retry the unchanged full limit. */
+	unsigned int capacity = 256;
 
+	page = kmalloc(capacity, GFP_KERNEL);
+#else
+	unsigned int capacity = PATH_MAX;
+
+	page = __getname();
+#endif
 	if (!page)
 		return -ENOMEM;
 
+#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
+retry_path:
+#endif
 	rcu_read_lock();
 	get_fs_root_and_pwd_rcu(current->fs, &root, &pwd);
 
 	error = -ENOENT;
 	if (!d_unlinked(pwd.dentry)) {
 		unsigned long len;
-		char *cwd = page + PATH_MAX;
-		int buflen = PATH_MAX;
+		char *cwd = page + capacity;
+		int buflen = capacity;
 
 		prepend(&cwd, &buflen, "\0", 1);
 		error = prepend_path(&pwd, &root, &cwd, &buflen);
@@ -3328,7 +3341,7 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 		}
 
 		error = -ERANGE;
-		len = PATH_MAX + page - cwd;
+		len = capacity + page - cwd;
 		if (len <= size) {
 			error = len;
 			if (copy_to_user(buf, cwd, len))
@@ -3339,10 +3352,22 @@ SYSCALL_DEFINE2(getcwd, char __user *, buf, unsigned long, size)
 	}
 
 out:
+#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
+	if (capacity != PATH_MAX) {
+		kfree(page);
+		if (error == -ENAMETOOLONG) {
+			capacity = PATH_MAX;
+			page = __getname();
+			if (!page)
+				return -ENOMEM;
+			goto retry_path;
+		}
+		return error;
+	}
+#endif
 	__putname(page);
 	return error;
 }
-
 /*
  * Test whether new_dentry is a subdirectory of old_dentry.
  *

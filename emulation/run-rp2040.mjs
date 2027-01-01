@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { RP2040 } from 'rp2040js';
 import { makeBusyBoxProbe } from './busybox-probe.mjs';
+import { SUITES } from './command-plans.mjs';
 import { loadFirmware, sha256, FLASH, FLASH_LIMIT, SRAM, RAM_LIMIT } from './firmware.mjs';
 
 // rp2040js 1.4.1 does not export its clock class at the package's top level.
@@ -14,7 +15,7 @@ const require=createRequire(import.meta.url);
 const dist=path.dirname(require.resolve('rp2040js'));
 const {SimulationClock}=await import(pathToFileURL(path.resolve(dist,'../esm/clock/simulation-clock.js')).href);
 const args=process.argv.slice(2);
-let suite='core',simSeconds=20,wallSeconds=90,verbose=false;
+let suite='core',simSeconds=20,wallSeconds=90,verbose=false,only='';
 const inputs=[];
 while(args.length){
   const arg=args.shift();
@@ -22,15 +23,16 @@ while(args.length){
   else if(arg==='--sim-seconds')simSeconds=Number(args.shift());
   else if(arg==='--wall-seconds')wallSeconds=Number(args.shift());
   else if(arg==='--verbose')verbose=true;
+  else if(arg==='--only')only=args.shift();
   else if(arg==='--help'){
-    console.log('node run-rp2040.mjs [--suite core|full] [--verbose] [--sim-seconds 20] [--wall-seconds 90] firmware.{bin,uf2} vmlinux');
+    console.log('node run-rp2040.mjs [--suite '+SUITES.join('|')+'] [--only test-name] [--verbose] [--sim-seconds 20] [--wall-seconds 90] firmware.{bin,uf2} vmlinux');
     process.exit(0);
   }else if(arg.startsWith('-'))throw Error('unknown argument '+arg);
   else inputs.push(arg);
 }
-if(inputs.length!==2||!['core','full'].includes(suite)||!Number.isFinite(simSeconds)||simSeconds<1||simSeconds>60||
+if(inputs.length!==2||!SUITES.includes(suite)||typeof only!=='string'||!Number.isFinite(simSeconds)||simSeconds<1||simSeconds>60||
    !Number.isFinite(wallSeconds)||wallSeconds<1||wallSeconds>600)
-  throw Error('usage: node run-rp2040.mjs [--suite core|full] firmware.{bin,uf2} vmlinux');
+  throw Error('usage: node run-rp2040.mjs [--suite '+SUITES.join('|')+'] firmware.{bin,uf2} vmlinux');
 const original=fs.readFileSync(inputs[0]), elf=fs.readFileSync(inputs[1]);
 const uf2=path.extname(inputs[0]).toLowerCase()==='.uf2';
 const fw=loadFirmware(original,elf,{uf2}), {exact:image,syms:sym,payload}=fw;
@@ -101,8 +103,8 @@ function deliver(){
 }
 const bb=makeBusyBoxProbe({
   send:line=>{pendingTx.push(...Buffer.from(line+'\r'));if(pendingTx.length>4096)throw Error('USB test queue overflow');deliver();},
-  after,now:()=>clock.micros,report,sampleRam,sampleExec:()=>sysHits.sys_execve,
-  canStart:()=>firstUserPC===payload.entry,suite
+  after,now:()=>clock.micros,report,sampleRam,sampleExec:()=>sysHits.sys_execve,sampleSyscalls:()=>({...sysHits}),
+  canStart:()=>firstUserPC===payload.entry,suite,only
 });
 // Perform real USB host control and CDC bulk transactions on the simulated
 // controller; no bytes are injected into userspace memory or shell functions.
@@ -185,7 +187,8 @@ function observeUser(pc){
 report('Input '+(uf2?'UF2':'raw')+' SHA256 '+sha256(original));
 report('Exact raw SHA256 '+sha256(image)+'; ELF SHA256 '+sha256(elf));
 report('Flash 2048 KiB, SRAM 264 KiB, exact bFLT '+payload.sha);
-if(suite==='full')report('WARNING: pipeline/substitution stress is unsupported at current RAM budget; nonzero exit expected.');
+if(suite==='full')report('Testing real two-stage pipe and command substitution; V6 may run out of memory.');
+if(suite==='pipes')report('Memory-pressure diagnostic: the three-stage pipe is not a supported V7 acceptance case.');
 const begin=Date.now();
 try{
   while(clock.nanos<simSeconds*1e9&&Date.now()-begin<wallSeconds*1000&&!bb.finished&&!panic){
@@ -210,17 +213,18 @@ try{
 const flashUnchanged=flashDigestBefore===sha256(pico.flash);
 const stackMargin=finishedStacks.length?Math.min(...finishedStacks.map(st=>st.low-st.floor)):null;
 const result={
-  suite,pass:bb.success&&!panic&&!fault&&phase==='ready'&&observed.has('start_kernel')&&
-    observed.has('load_flat_binary')&&firstUserPC===payload.entry&&entries>1&&
-    sysHits.sys_execve>=2&&sysHits.sys_vfork>0&&flashUnchanged&&stackMargin!==null&&stackMargin>0&&
+  suite,only:only||null,pass:bb.success&&!panic&&!fault&&phase==='ready'&&observed.has('start_kernel')&&
+    observed.has('load_flat_binary')&&firstUserPC===payload.entry&&entries>=1+bb.requiredExecs&&
+    sysHits.sys_execve>=bb.requiredExecs&&sysHits.sys_vfork>=bb.requiredExecs&&flashUnchanged&&stackMargin!==null&&stackMargin>0&&
     managedPages()>0&&managedPages()<=64&&pageCount()<=managedPages()&&
-    (suite!=='full'||sysHits.sys_pipe+sysHits.sys_pipe2>0),
+    sysHits.sys_pipe+sysHits.sys_pipe2>=bb.requiredPipes,
   rawSha256:sha256(image),elfSha256:sha256(elf),payloadSha256:payload.sha,
   maxFlashKiB:2048,physicalSramKiB:264,managedKiB:managedPages()*4,freeKiB:pageCount()*4,
   firstXipPC:firstUserPC===null?null:fmt(firstUserPC),firstXipUS:Math.round(firstUserUS),
   xipCodePages:xipPages.size,observedXipEntries:entries,minObservedFreeKiB:Number.isFinite(minFree)?minFree*4:null,
   stackMarginBytes:stackMargin,flashUnchanged,panic,fault,usb:phase,syscalls:sysHits,
   elapsedWallMs:Date.now()-begin,elapsedSimUs:Math.round(clock.micros),
+  stopReason:fault||(!bb.finished?(panic?'kernel-output':clock.nanos>=simSeconds*1e9?'simulated-time-limit':'wall-time-limit'):bb.success?'complete':'assertion-or-command-timeout'),
   expectedTests:bb.expected,blockedTest:bb.success?null:bb.current,tests:bb.results()
 };
 report('RESULT '+JSON.stringify(result));

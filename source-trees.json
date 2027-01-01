@@ -3,10 +3,10 @@
   "hash_definition": "sha256 of sorted path + NUL + kind(file|symlink) + NUL + content/target SHA256 + newline, UTF-8; no timestamps or modes",
   "trees": {
     "linux": {
-      "source": "Linux 4.4.302 + complete four-patch RP2040 port",
+      "source": "Linux 4.4.302 + cumulative five-patch RP2040 V7 port",
       "regular_files": 52290,
       "symlinks": 21,
-      "tree_content_sha256": "26c458938c855a7c6a760feb0899f292d6693787ae51cd33a808e7f343b58e72",
+      "tree_content_sha256": "9872f4b99819871a6bc8ce6be7e92284fffb26d046c2b50daa0fa89ada8b8054",
       "upstream_archive_sha256": "35017bb40b604e0b577fc2b87e727632b46608a2ba3a4f5858b9177f58f376b3",
       "patches": [
         {
@@ -24,9 +24,13 @@
         {
           "file": "kernel-port/patches/0004-xipfs-busybox-root.patch",
           "sha256": "80001328d5e3557f9c6da0fff9e01285cf1020ee41a0fd80d9b280bcaa8ccc69"
+        },
+        {
+          "file": "kernel-port/patches/0005-rp2040-v7-memory-and-shell.patch",
+          "sha256": "727cae70af3301a3387c1061892000892fdae21f314e672339e25166d24c8774"
         }
       ],
-      "evidence": "Complete clean archive reconstruction and native kernel build verified. Verify the browsable committed Git tree with kernel-port/scripts/verify-source-index.py."
+      "evidence": "V7 changes are staged from exact linked source, with unchanged files from verified V6 source tree. The cumulative patch series and full committed tree can be independently verified."
     },
     "userspace/busybox": {
       "source": "busybox-1.36.1",

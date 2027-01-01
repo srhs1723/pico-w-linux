@@ -1,5 +1,14 @@
 # Native Linux userspace for original Raspberry Pi Pico W
 
+**Current public release: v1.1 (internal V7-lowram compact, 38 applets).**
+Historical v1.0 (internal V6-lowram, 23 applets) remains available.
+Internal build profile names, technical filenames and hashes stay unchanged. Exact current and historical model,
+hardware, RAM and reproducibility evidence is in [VALIDATION.md](VALIDATION.md).
+See [V7-RECIPES.md](V7-RECIPES.md) for the expanded shell and its precise
+relocation and memory layout. Stock Pico W RAM/flash and board geometry are
+unchanged; the V7 kernel keeps native ARMv6-M Linux, flash XIP BusyBox,
+USB CDC and the ADC interface.
+
 This directory contains **genuine source-built BusyBox 1.36.1 Hush**
 and uClibc-ng 1.0.48 for ARMv6-M Linux NOMMU, plus original minimal recovery
 init/shell. It does not contain a replacement MCU shell standing in for Linux,
@@ -39,14 +48,32 @@ Outputs expected by the kernel build:
 Environment overrides: `KERNEL_SRC` (otherwise
 `build/linux-4.4.302-rp2040`), `BUILD_DIR` (otherwise `build/userspace`),
 `CROSS_COMPILE` (prefix, optionally absolute path), `JOBS`,
-and `SOURCE_DATE_EPOCH`. Use an empty different build directory to rebuild
-from scratch; existing source trees are never deleted automatically.
+`SOURCE_DATE_EPOCH`, and `BUSYBOX_PROFILE`. Use a separate empty build
+directory to rebuild from scratch; existing source trees are never deleted
+automatically. Inside the repository, build output must be under `build/`
+rather than a tracked source or reference directory.
+
+| BUSYBOX_PROFILE | Config | Verified reference |
+|---|---|---|
+| `v7-compact` (default) | `configs/busybox.config` | `reference/busybox.bflt` |
+| `v6-lowram` | `configs/busybox-v6-lowram.config` | `reference/busybox-v6-lowram.bflt` |
+
+To rebuild the historical V6 userspace without changing tracked configs:
+
+```sh
+BUSYBOX_PROFILE=v6-lowram BUILD_DIR="$PWD/build/userspace-v6" \
+  CROSS_COMPILE=arm-none-eabi- JOBS=4 bash userspace/build.sh
+```
+
+This selects the historical **userspace** profile, not a historical kernel.
+For the exact V6 source and kernel configuration use commit
+`eb92c93603b4e73781d469c33bd78842014f5735`.
 `bash userspace/build.sh recovery` builds only the tiny recovery CPIO without
 requiring any libc or Linux header export.
 
 The script sets a deterministic UTC build timestamp by default.
-The physically booted reference BusyBox had a local-time build banner, so an
-independent source build may differ in digest due to the timestamp, compiler,
+The physically booted historical V6 BusyBox had a local-time build banner.
+An independent source build may differ in digest due to the timestamp, compiler,
 linker or toolchain version. The exact tested reference blobs are supplied at
 `reference/` with SHA256 checksums; never confuse a new build with the
 particular physically tested binary. Full corresponding sources are bundled.
@@ -80,14 +107,26 @@ source patches, in build order:
    to 256 bytes, compile-time guard ls/tail/grep global structures; cat still
    reads the entire input in smaller chunks.
 
-`configs/uclibc.config` and `configs/busybox.config` are the actual build
-settings (personal build paths replaced by build-local values). Upstream
+`configs/uclibc.config` and `configs/busybox.config` are the actual default
+V7 build settings (personal build paths replaced by build-local values);
+`configs/busybox-v6-lowram.config` retains the original V6 selection. Upstream
 coalescing malloc arena remains enabled; no replacement or fake syscalls.
 The verified BusyBox is revision-4 bFLT GOTPIC, native ARM EABI5
 soft-float ABI/Thumb-1. The kernel maps immutable text directly from flash,
 initializes r10 and relocates GOT/pointer words in RAM only. The input ELF
 linker and strict conversion script in `tools/` reject unsafe relocations and
 unsupported section formats.
+
+The default V7 profile adds basename, dirname, mv, rmdir, ln, readlink,
+chmod, cut, uniq, tee, sync, printenv, which, cmp and df to the
+original 23 applets. Hush gains Bash-compatible brace expansion, LINENO,
+getopts, ulimit, execution tracing and times. Its exact flash-backed
+BusyBox reference is 129,880 bytes, SHA-256
+`5c68804614879ad536a8faa2d1bfabefaaae5e90ada8513e40d7902e76966aa4`.
+The 3,072-byte stack is unchanged, with an estimated 8 KiB static
+short-argument mapping. See [V7-RECIPES.md](V7-RECIPES.md) for details.
+
+### Historical v1.0 (V6-lowram) profile
 
 23 applet entries: `[`, `[[`, cat, cp, echo, false, free, grep, head, hush,
 ls, mkdir, printf, pwd, rm, sh, sleep, tail, test, touch, true, uname, wc.
@@ -108,7 +147,7 @@ The original recovery shell in `recovery/` uses Linux SVC#0 EABI syscalls;
 no host or target libc. It is dual-link-origin verified position-independent
 Thumb-1 bFLT with tiny bounded stack; the archive holds a single executable
 inode and three actual CPIO hardlinks /init, /sbin/init, /bin/sh plus
-/dev/console and /dev/null. The V6 kernel mounts real BusyBox XIP aliases
+/dev/console and /dev/null. The V6 and V7 kernels mount real BusyBox XIP aliases
 on /bin for normal startup; if that mount fails, the recovery shell remains
 available. V5 boots this shell directly.
 
@@ -122,6 +161,13 @@ tokens, quoted words/sequence/basic redirection, no variable expansion
 or pipelines. This limit does not describe the real BusyBox Hush shell.
 
 ## Runtime verification and limitations
+
+The current V7 hardware and independent model results are recorded in
+[VALIDATION.md](VALIDATION.md#v11-v7-lowram). Bounded two-stage pipelines and
+command substitution physically passed; arbitrary multistage pipelines,
+long argument vectors and full POSIX completeness are not established.
+
+### Historical v1.0 (V6) physical tests
 
 The exact V6-lowram image physically booted **native Linux 4.4.302 plus
 real BusyBox Hush** on a stock Raspberry Pi Pico W (264 KiB SRAM / 2 MiB

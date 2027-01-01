@@ -90,6 +90,12 @@ export function parseKernelELF(elf) {
   for(const key of ['start_kernel','load_flat_binary','sys_execve','sys_vfork','vm_stat','totalram_pages',
     'rp2040_xip_blob_start','rp2040_xip_blob_end','rp2040_xip_blob_limit'])
     requireThat(Number.isInteger(syms[key]), 'missing required unstripped kernel symbol '+key);
+  for(const key of ['vm_stat','totalram_pages'])
+    requireThat(syms[key]%4===0 && bounded(syms[key]-SRAM,4,RAM_LIMIT-SRAM), 'kernel RAM symbol outside main SRAM: '+key);
+  for(const key of ['start_kernel','load_flat_binary','sys_execve','sys_vfork']) {
+    const addr=syms[key]&~1;
+    requireThat(loads.some(load=>load.vaddr>=FLASH && load.vaddr<FLASH_LIMIT && addr>=load.vaddr && addr<load.vaddr+load.fileSize), 'kernel code symbol outside linked XIP LOAD: '+key);
+  }
   return {loads,rawSize,syms,funcs};
 }
 

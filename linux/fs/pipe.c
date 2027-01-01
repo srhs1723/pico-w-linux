@@ -628,7 +628,14 @@ struct pipe_inode_info *alloc_pipe_info(void)
 
 	pipe = kzalloc(sizeof(struct pipe_inode_info), GFP_KERNEL);
 	if (pipe) {
+#ifdef CONFIG_RP2040_NATIVE_EXPERIMENTAL
+		/* Four metadata slots suffice for the stock 264 KiB board,
+		 * preserving a 16 KiB pipe and PAGE_SIZE atomic writes.
+		 * Normal F_SETPIPE_SZ growth remains available. */
+		unsigned long pipe_bufs = 4;
+#else
 		unsigned long pipe_bufs = PIPE_DEF_BUFFERS;
+#endif
 		struct user_struct *user = get_current_user();
 
 		if (pipe_bufs * PAGE_SIZE > pipe_max_size && !capable(CAP_SYS_RESOURCE))

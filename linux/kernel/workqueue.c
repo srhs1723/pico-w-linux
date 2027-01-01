@@ -82,7 +82,14 @@ enum {
 	WORKER_NOT_RUNNING	= WORKER_PREP | WORKER_CPU_INTENSIVE |
 				  WORKER_UNBOUND | WORKER_REBOUND,
 
+#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
+	/* Tiny, fixed CPU0 profile: separate queue/flush domains share a
+	 * single runnable pool; the linked profile uses no high-priority
+	 * work consumer. Avoid retaining a wholly unused worker stack. */
+	NR_STD_WORKER_POOLS	= 1,
+#else
 	NR_STD_WORKER_POOLS	= 2,		/* # standard pools per cpu */
+#endif
 
 	UNBOUND_POOL_HASH_ORDER	= 6,		/* hashed by pool->attrs */
 	BUSY_WORKER_HASH_ORDER	= 6,		/* 64 pointers */
@@ -3795,7 +3802,11 @@ out_unlock:
 
 static int alloc_and_link_pwqs(struct workqueue_struct *wq)
 {
+#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
+	bool highpri = false;
+#else
 	bool highpri = wq->flags & WQ_HIGHPRI;
+#endif
 	int cpu, ret;
 
 	if (!(wq->flags & WQ_UNBOUND)) {
@@ -5321,7 +5332,11 @@ static void __init wq_numa_init(void)
 
 static int __init init_workqueues(void)
 {
+#if defined(CONFIG_RP2040_NATIVE_EXPERIMENTAL) && !defined(CONFIG_SMP) && !defined(CONFIG_NET) && !defined(CONFIG_BLOCK) && !defined(CONFIG_MTD) && !defined(CONFIG_HOTPLUG_CPU)
+	int std_nice[NR_STD_WORKER_POOLS] = { 0 };
+#else
 	int std_nice[NR_STD_WORKER_POOLS] = { 0, HIGHPRI_NICE_LEVEL };
+#endif
 	int i, cpu;
 
 	WARN_ON(__alignof__(struct pool_workqueue) < __alignof__(long long));

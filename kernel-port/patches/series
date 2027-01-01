@@ -2,3 +2,4 @@
 0002-rp2040-clock-irq-usb-adc.patch
 0003-low-memory-nommu.patch
 0004-xipfs-busybox-root.patch
+0005-rp2040-v7-memory-and-shell.patch

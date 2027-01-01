@@ -1,7 +1,7 @@
 {
   "upstream_archive_sha256": "35017bb40b604e0b577fc2b87e727632b46608a2ba3a4f5858b9177f58f376b3",
   "upstream_release": "4.4.302",
-  "tree_content_sha256": "26c458938c855a7c6a760feb0899f292d6693787ae51cd33a808e7f343b58e72",
+  "tree_content_sha256": "9872f4b99819871a6bc8ce6be7e92284fffb26d046c2b50daa0fa89ada8b8054",
   "tree_content_hash_definition": "sha256 of sorted path + NUL + kind(file|symlink) + NUL + content/target SHA256 + newline, UTF-8; no timestamps or modes",
   "regular_files": 52290,
   "symlinks": 21,
@@ -439,12 +439,28 @@
       "bytes": 4450
     },
     {
+      "path": "fs/dcache.c",
+      "change": "modified",
+      "ported_sha256": "8e70d45c0ab6bcc97c2ad3f469c6734e9c6f8732fa7076cf62f4da48be28f977",
+      "patch": "0005-rp2040-v7-memory-and-shell.patch",
+      "bytes": 93676,
+      "upstream_sha256": "8c7825ba7236f8020a4e175f90bbd848472ec4e67486c660fc68e9518f16d23b"
+    },
+    {
       "path": "fs/namei.c",
       "change": "modified",
       "upstream_sha256": "5f6564e98d8720bfdd0581c715b54e1f4fa9303319804fa955496225370670e1",
       "ported_sha256": "e6bb0b4b894c315ee88b8a1c7b782dbb7d4a8343e0912b07e22d1e3cfa716fee",
       "patch": "0003-low-memory-nommu.patch",
       "bytes": 122129
+    },
+    {
+      "path": "fs/pipe.c",
+      "change": "modified",
+      "ported_sha256": "de5b606a847c5a131ff27ba528a840ad3bc6314c1605548e13c6f14e5cbc28a1",
+      "patch": "0005-rp2040-v7-memory-and-shell.patch",
+      "bytes": 28394,
+      "upstream_sha256": "9726b3a682b3259e32dc4c2a4f77acc715b373ae691f71beac72248ade17c7a8"
     },
     {
       "path": "fs/rp2040-xipblob.S",
@@ -560,9 +576,12 @@
       "path": "kernel/workqueue.c",
       "change": "modified",
       "upstream_sha256": "99069e506b555680ec2cda2e28f6a7bcf4bb92bbc0b285ae30f3625514adc94c",
-      "ported_sha256": "c220fea25d3e5b6124943cb9b773d365468d1b3fd9dc6eab17fa931571d237db",
+      "ported_sha256": "426ef90fb863891e6ebe06d1c7b7445d104be51dc1aa001c7c4c64914b38ae63",
       "patch": "0003-low-memory-nommu.patch",
-      "bytes": 152596
+      "bytes": 153461,
+      "additional_patches": [
+        "0005-rp2040-v7-memory-and-shell.patch"
+      ]
     },
     {
       "path": "mm/backing-dev.c",
@@ -637,6 +656,10 @@
     {
       "file": "0004-xipfs-busybox-root.patch",
       "sha256": "80001328d5e3557f9c6da0fff9e01285cf1020ee41a0fd80d9b280bcaa8ccc69"
+    },
+    {
+      "file": "0005-rp2040-v7-memory-and-shell.patch",
+      "sha256": "727cae70af3301a3387c1061892000892fdae21f314e672339e25166d24c8774"
     }
   ],
   "mode_note": "Upstream archive modes preserved; the live checkout has some incidental owner-only write modes from atomic patch application. These do not affect contents or build."
